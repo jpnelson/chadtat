@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chadtat</title>
+<meta name="description" content="chadtat, a fast first person shooter that plays in the browser. Short rounds in tiny arenas against a bot, with a new map and gun every round and suits that copy the walls to hide. Needs a keyboard and mouse.">
+<style>
+html,body{margin:0;height:100%;background:#15161a;color:#fff;overflow:hidden;font:600 18px/1.4 system-ui,sans-serif}
+#canvas{display:block;outline:none;touch-action:none}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;background:#15161a;text-align:center;padding:24px}
+#load b{font-size:clamp(40px,8vw,84px);line-height:1;letter-spacing:-.02em}
+#bar{width:min(420px,70vw);height:10px;border-radius:5px;background:#34363e;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#ffd23f}
+#say{min-height:1.4em;max-width:46ch}
+#load button{font:inherit;color:#15161a;background:#ffd23f;border:0;border-radius:8px;min-height:48px;padding:0 24px;cursor:pointer}
+#early{position:fixed;right:10px;bottom:8px;font:500 13px/1.4 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
+#early a{color:inherit}
+#early.off{display:none}
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 14069016};TC_BUILD='8bcd3d4a';TC_ARTIFACT=false</script>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
+<div id="early">Early version, expect rough edges. <a href="credits.html" target="_blank" rel="noopener">Credits</a></div>
+<div id="load"><b>chadtat</b><div id="bar"><i></i></div><div id="say">Loading</div></div>
+<script src="index.js"></script>
+<script>
+{
+const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":375367200,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
+const load = document.getElementById('load'), bar = document.querySelector('#bar i'), say = document.getElementById('say');
+const fail = (m) => { say.textContent = m; bar.parentNode.hidden = true; };
+
+// The engine asks for index.wasm and index.zip. Both sit on the server packed smaller,
+// under names no host tries to unpack or refuse by itself.
+const files = window.TC_ARTIFACT ? {
+  'index.wasm': ['index.wasm', 'application/wasm', false], 'index.pck': ['game.pck', 'application/octet-stream', false],
+} : { 'index.wasm': ['engine.bin', 'application/wasm', true], 'index.zip': ['game.bin', 'application/octet-stream', false] };
+let real = window.fetch.bind(window);
+
+// Opened straight from a folder, a page may not fetch. There every file has a copy with .js
+// on its name, holding the same bytes as text, and a page may always load a script.
+if (location.protocol === 'file:') {
+  const waiting = {};
+  window.turboFile = (name, text) => waiting[name](Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+  const local = (name) => new Promise((yes, no) => {
+    const s = document.createElement('script');
+    waiting[name] = (b) => { delete waiting[name]; s.remove(); yes(b); };
+    s.onerror = () => no(new Error('missing ' + name));
+    s.src = name + '.js';
+    document.head.append(s);
+  });
+  real = async (what) => new Response(await local(String(what.url || what).split('?')[0]));
+  const add = AudioWorklet.prototype.addModule;
+  AudioWorklet.prototype.addModule = async function (name) {
+    return add.call(this, 'data:text/javascript,' + encodeURIComponent(new TextDecoder().decode(await local(name))));
+  };
+}
+const got = {}, total = Object.values(sizes).reduce((a, b) => a + b, 0);
+window.fetch = async (what, how) => {
+  const f = files[String(what.url || what).split('?')[0].split('/').pop()];
+  if (!f) return real(what, how);
+  const r = await real(f[0] + (window.TC_BUILD ? '?' + window.TC_BUILD : ''), how);
+  if (!r.ok) return r;
+  got[f[0]] = 0;
+  let s = r.body.pipeThrough(new TransformStream({ transform(c, out) {
+    got[f[0]] += c.byteLength;
+    const n = Object.values(got).reduce((a, b) => a + b, 0);
+    bar.style.width = Math.min(100, n / total * 100) + '%';
+    say.textContent = n < total ? `Loading, ${(n / 1e6).toFixed(0)} of ${(total / 1e6).toFixed(0)} MB` : 'Starting';
+    out.enqueue(c);
+  } }));
+  if (f[2]) s = s.pipeThrough(new DecompressionStream('gzip'));
+  return new Response(s, { headers: { 'content-type': f[1] } });
+};
+
+// Ask for the mouse's own movement, without the system's acceleration, where the browser can.
+const lock = Element.prototype.requestPointerLock;
+if (lock) Element.prototype.requestPointerLock = function () {
+  const plain = () => { try { const p = lock.call(this); p?.catch?.(() => {}); } catch {} };
+  try { const p = lock.call(this, { unadjustedMovement: true }); p?.catch?.((e) => { if (e.name === 'NotSupportedError') plain(); }); } catch { plain(); }
+};
+
+const kind = window.TC_ARTIFACT ? 'pck' : 'bin';
+cfg.mainPack = window.TC_ARTIFACT ? 'index.pck' : 'index.zip';
+// What the game asks of the page: its map and gun packs, and not to close by accident mid-match.
+window.turbo = { load(name, done) {
+  real(`packs/${name}.${kind}`).then((r) => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(done, () => done(null));
+}, playing: false, alone: !!window.TC_ARTIFACT, invite: (location.hash.match(/^#([A-Za-z]{8})$/)?.[1] || '').toUpperCase() };
+setInterval(() => document.getElementById('early').classList.toggle('off', window.turbo.playing), 500);
+addEventListener('beforeunload', (e) => { if (window.turbo.playing) e.preventDefault(); });
+
+const missing = Engine.getMissingFeatures({ threads: false });
+const start = () => new Engine(cfg).startGame({}).then(() => load.remove(), (e) => { console.error(e); fail('The game could not start. ' + (e.message || e)); });
+const handheld = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || !matchMedia('(any-pointer: fine)').matches;
+if (missing.length) fail('This browser is missing: ' + missing.join(', ') + '. Try the newest Chrome, Edge or Firefox.');
+else if (handheld) {
+  // Nothing is downloaded until they say so, because the game can't be played by touch.
+  fail('This game needs a keyboard and a mouse. Open this page on a computer to play.');
+  const go = document.createElement('button');
+  go.textContent = 'I have both, start anyway';
+  go.onclick = () => { go.remove(); bar.parentNode.hidden = false; say.textContent = 'Loading'; start(); };
+  load.append(go);
+} else start();
+}
+</script>
+</body>
+</html>
+
