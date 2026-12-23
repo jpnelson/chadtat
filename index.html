@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
-<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 29399818};TC_BUILD='0dcb766c';TC_ARTIFACT=false;TC_KIT=["fine_blued_c-d24e5611", "optic_dot-1a111c7e", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89"]</script>
+<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 37169518};TC_BUILD='e457bdc0';TC_ARTIFACT=false;TC_KIT=["city-2f64f836", "fine_blued_c-d24e5611", "optic_dot-1a111c7e", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89", "lobby-332cc107"]</script>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
@@ -38,7 +38,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <script src="index.js"></script>
 <script>
 {
-const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":484473800,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
+const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":634863304,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
 const load = document.getElementById('load'), bar = document.querySelector('#bar i'), say = document.getElementById('say');
 const fail = (m) => { say.textContent = m; bar.parentNode.hidden = true; };
 
@@ -336,7 +336,7 @@ window.turbo = { load(name, done) {
   }
 })();
  }, playing: false, alone: !!window.TC_ARTIFACT, invite: (location.hash.match(/^#([A-Za-z]{8})$/)?.[1] || '').toUpperCase() };
-window.turboShaders = () => real('shaders-2.bin' + (window.TC_BUILD ? '?' + window.TC_BUILD : '')).then((r) => r.ok ? r.arrayBuffer() : null);
+window.turboShaders = () => real('shaders.bin' + (window.TC_BUILD ? '?' + window.TC_BUILD : '')).then((r) => r.ok ? r.arrayBuffer() : null);
 setInterval(() => ['early', 'apps', 'note'].forEach((n) => document.getElementById(n).classList.toggle('off', window.turbo.playing)), 200);
 if (!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) fetch('download/', { method: 'HEAD' }).then((r) => { document.getElementById('apps').hidden = !r.ok; }, () => {});
 addEventListener('beforeunload', (e) => { if (window.turbo.playing) e.preventDefault(); });
