@@ -22,7 +22,7 @@ html,body{margin:0;height:100%;background:#15161a;color:#fff;overflow:hidden;fon
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
-<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 14072199};TC_BUILD='fec3cfbc';TC_ARTIFACT=false</script>
+<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 14072824};TC_BUILD='0cf6c4b8';TC_ARTIFACT=false;TC_KIT=["blued_c-ca69a867", "desert_soldier-442f71c1", "salvage_diver-90963a03", "candy001-f60264e7"]</script>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
@@ -71,6 +71,7 @@ window.fetch = async (what, how) => {
   let s = r.body.pipeThrough(new TransformStream({ transform(c, out) {
     got[f[0]] += c.byteLength;
     const n = Object.values(got).reduce((a, b) => a + b, 0);
+    if (n >= total) players();
     bar.style.width = Math.min(100, n / total * 100) + '%';
     say.textContent = n < total ? `Loading, ${(n / 1e6).toFixed(0)} of ${(total / 1e6).toFixed(0)} MB` : 'Starting';
     out.enqueue(c);
@@ -89,18 +90,25 @@ if (lock) Element.prototype.requestPointerLock = function () {
 // Packs are kept in the browser between visits. A pack's name changes when what's in it does, so only
 // changed ones are fetched after an update.
 const store = window.isSecureContext && window.caches && !window.TC_ARTIFACT ? caches.open('chadtat').catch(() => null) : Promise.resolve(null);
-async function kept(file) {
+async function bring(file) {
   const c = await store, old = await c?.match(file).catch(() => null);
-  if (old) return old;
+  if (old) return old.arrayBuffer();
   const r = await real(file);
   if (!r.ok) throw r.status;
-  if (c) { const copy = r.clone(); c.put(file, copy).catch(() => {}); }
-  return r;
+  const b = await r.arrayBuffer();
+  c?.put(file, new Response(b)).catch(() => {});
+  return b;
 }
+// The players and what else every match needs come right after the game itself, before it has even started, and
+// nothing for later rounds is fetched beside them.
+const kit = {};
+let urgent = 0;
+const fetched = (file) => { urgent++; return bring(file).finally(() => { urgent--; }); };
+const players = () => { for (const n of window.TC_KIT || []) if (!kit[n]) { kit[n] = fetched(`packs/${n}.${kind}`); kit[n].catch(() => {}); } };
 // What the coming rounds need is fetched quietly, and none of it is started during a round.
 let ahead = [], asked = 0, busy = 0;
 async function more() {
-  while (busy < 3 && ahead.length && !window.turbo.playing) {
+  while (busy < 3 && ahead.length && !window.turbo.playing && !urgent) {
     const file = `packs/${ahead.shift()}.${kind}`;
     busy++;
     store.then(async (c) => { if (c && !await c.match(file)) { const r = await real(file); if (r.ok) await c.put(file, r); } }).catch(() => {}).finally(() => { busy--; more(); });
@@ -109,37 +117,53 @@ async function more() {
 if (location.protocol !== 'file:') setInterval(() => {
   more();
   const s = window.shaders, note = document.getElementById('note');
-  if (note) note.textContent = s?.total && s.ready < s.first ? `Preparing graphics, ${Math.round(s.ready / s.first * 100)}%` : ahead.length + busy ? `Getting the next maps ready, ${Math.round((1 - (ahead.length + busy) / asked) * 100)}%` : '';
+  if (note) note.textContent = s?.total && s.ready < s.total ? `Preparing graphics, ${Math.round(s.ready / s.total * 100)}%` : ahead.length + busy ? `Getting the next maps ready, ${Math.round((1 - (ahead.length + busy) / asked) * 100)}%` : '';
 }, 500);
 const kind = window.TC_ARTIFACT ? 'pck' : 'bin';
 cfg.mainPack = window.TC_ARTIFACT ? 'index.pck' : 'index.zip';
 // What the game asks of the page: its map and gun packs, and not to close by accident mid-match.
 window.turbo = { load(name, done) {
-  kept(`packs/${name}.${kind}`).then((r) => r.arrayBuffer()).then(done, () => done(null));
+  const b = kit[name] || fetched(`packs/${name}.${kind}`);
+  delete kit[name];
+  b.then(done, () => done(null));
 }, tidy(names) {  // gives back the room that packs of older versions take
   const now = new Set(String(names).split(' ').map((n) => `${n}.${kind}`));
   store.then(async (c) => { for (const r of c ? await c.keys() : []) if (!now.has(r.url.split('/').pop())) c.delete(r); }).catch(() => {});
 }, ahead(names) {
   ahead = String(names).split(' ').filter(Boolean); asked = Math.max(asked, ahead.length); more();
-}, steady() {  // the drawing programs that every match uses are built
-  const s = window.shaders; return !s || !s.total || s.ready >= s.first;
+}, steady() {  // every drawing program is built, so none has to be during a round
+  const s = window.shaders; return !s || !s.total || s.ready >= s.total;
 }, warm() { // A browser builds each drawing program when something is first drawn with it, and the picture stands still
 // meanwhile: up to a second for each on some computers, about 200 times. This builds them all in the background while the
 // menu is up, from shaders.bin, the list that tools/web_shaders.mjs records. When the game asks for one, the
 // finished one is handed over. A program that isn't on the list is built the usual way.
+//
+// Godot also asks for four programs per material that it never draws with: each kind of light switched on, but no
+// choice made about light maps, which every real drawing pass makes. On Windows these take 1 to 2 seconds each, more
+// than any other, so an empty program stands in for them all.
+//
+// It also has two versions of everything that takes light: one for things no small lamp reaches, one for the rest. The
+// second does for both, because it is told how many lamps there are, so the first is never built.
 (() => {
-  const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0 };
+  const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0, skipped: 0, late: [], began: 0, done: 0 };
   const ask = P.getProgramParameter, type = new Map(), text = new Map(), made = new Map(), alias = new Map(), pool = new Map(), known = new Set();
   const swap = (name, fn) => { real[name] = P[name]; P[name] = fn; };
   const key = (v, f, x) => [v, f, JSON.stringify(x || null)];
   const find = (k) => pool.get(k[0])?.get(k[1] + k[2]);
 
+  const UNUSED = ['DISABLE_REFLECTION_PROBE', 'USE_RADIANCE_MAP', 'BASE_PASS', 'APPLY_TONEMAPPING'].reduce((t, d) => t + `#define ${d}\n`, '#version 300 es\n');
+  const unused = (t) => t?.startsWith(UNUSED), kept = new Map();
+  let empty;
   const put = (k, d) => (pool.get(k[0]) || pool.set(k[0], new Map()).get(k[0])).set(k[1] + k[2], d);
 
   swap('createShader', function (t) { const s = real.createShader.call(this, t); type.set(s, t); return s; });
-  swap('shaderSource', function (s, t) { text.set(s, { t }); return real.shaderSource.call(this, s, t); });
+  const lamps = (t) => {
+    const n = t.startsWith('#version 300 es\n#define DISABLE_') ? t.indexOf('\n\n') : -1, head = n < 0 ? '' : t.slice(0, n);
+    return /#define BASE_PASS\b/.test(head) && !/#define MODE_UNSHADED/.test(head) ? head.replace('#define DISABLE_LIGHT_OMNI\n', '') + t.slice(n) : t;
+  };
+  swap('shaderSource', function (s, t) { t = lamps(t); text.set(s, { t }); return real.shaderSource.call(this, s, t); });
   // Both halves are needed to know the program, so building waits for linkProgram.
-  swap('compileShader', function (s) { if (!known.has(text.get(s)?.t)) real.compileShader.call(this, s); else text.get(s).later = true; });
+  swap('compileShader', function (s) { const t = text.get(s)?.t; if (!known.has(t) && !unused(t)) real.compileShader.call(this, s); else text.get(s).later = true; });
   swap('getShaderParameter', function (s, what) {
     return text.get(s)?.later && what === this.COMPILE_STATUS ? true : real.getShaderParameter.call(this, s, what);
   });
@@ -149,10 +173,13 @@ window.turbo = { load(name, done) {
   swap('linkProgram', function (p) {
     const m = made.get(p), v = text.get(m?.v), f = text.get(m?.f);
     made.delete(p);
+    if (unused(v?.t) && unused(f?.t)) { stat.skipped++; alias.set(p, empty ||= blank(this)); return; }
     const k = v && f && key(v.t, f.t, m.x), got = k && find(k);
-    if (got && !got.used) { got.used = true; stat.used++; alias.set(p, got.p); return; }
+    // Two materials with the same text share one: Godot sets everything again when it goes from one to the other.
+    if (got && (!got.used || v.t.includes('SceneData'))) { got.used = true; stat.used++; alias.set(p, got.p); kept.set(got.p, got); return; }
     stat.missed++;
-    if (k && !got) put(k, { used: true });  // so that it isn't built twice
+    if (window.turbo.playing) stat.late.push([Math.round(performance.now()), got ? 'again' : 'new', v?.t.split('\n\n')[0].replace(/#define |#version 300 es/g, '').trim().replace(/\n/g, ' ')]);
+    if (k && !got) { const d = { p, used: true }; put(k, d); kept.set(p, d); }
     for (const [s, o] of [[m?.v, v], [m?.f, f]]) if (o?.later) { real.compileShader.call(this, s); o.later = false; }
     return real.linkProgram.call(this, p);
   });
@@ -162,7 +189,22 @@ window.turbo = { load(name, done) {
     P[n] = function (p, ...a) { return f.call(this, alias.get(p) || p, ...a); };
   }
   const drop = P.deleteProgram;
-  P.deleteProgram = function (p) { const a = alias.get(p); if (a) { alias.delete(p); drop.call(this, a); } return drop.call(this, p); };
+  // Godot throws a program away with the last material that uses it, and may want it again a round later, so it is kept.
+  P.deleteProgram = function (p) {
+    const a = alias.get(p), d = kept.get(a || p);
+    alias.delete(p);
+    if (d) d.used = false;
+    if (a || !d) drop.call(this, p);
+  };
+  const blank = (gl) => {
+    const p = gl.createProgram();
+    for (const [t, c] of [[gl.VERTEX_SHADER, 'void main() { gl_Position = vec4(0.0); }'], [gl.FRAGMENT_SHADER, 'precision mediump float; out vec4 c; void main() { c = vec4(0.0); }']]) {
+      const s = real.createShader.call(gl, t);
+      real.shaderSource.call(gl, s, '#version 300 es\n' + c); real.compileShader.call(gl, s); real.attachShader.call(gl, p, s);
+    }
+    real.linkProgram.call(gl, p);
+    return p;
+  };
 
   const open = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (kind, ...a) {
@@ -176,7 +218,8 @@ window.turbo = { load(name, done) {
   function build(gl, { lines, shaders, programs, first }) {
     const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => n.map((i) => lines[i]).join('\n'));
     const todo = programs.slice(), doing = [];
-    stat.total = todo.length; stat.first = first;
+    empty ||= blank(gl);
+    stat.total = todo.length; stat.first = first; stat.began = Math.round(performance.now());
     const make = (type, t) => { const s = gl.createShader(type); real.shaderSource.call(gl, s, t); real.compileShader.call(gl, s); return s; };
     const start = ([v, f, x]) => {
       const p = gl.createProgram(), a = make(gl.VERTEX_SHADER, src[v]), b = make(gl.FRAGMENT_SHADER, src[f]);
@@ -199,13 +242,13 @@ window.turbo = { load(name, done) {
         stat.ready++;
       }
       // In a round only a few at a time, and none at all where the browser can't build beside the game.
-      const most = window.turbo.playing ? (ext ? 2 : 0) : ext ? Math.max(4, Math.min(12, navigator.hardwareConcurrency || 4)) : 1;
+      const most = window.turbo.playing ? (ext ? 2 : 0) : ext ? Math.max(4, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
       while (todo.length && doing.length < most) {
         const [v, f, x] = todo.shift();
         if (find(key(src[v], src[f], x))) stat.ready++;
         else doing.push(start([v, f, x]));
       }
-      if (todo.length || doing.length) setTimeout(step, 16);
+      if (todo.length || doing.length) setTimeout(step, 16); else stat.done = Math.round(performance.now());
     };
     step();
   }
