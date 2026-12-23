@@ -15,9 +15,14 @@ html,body{margin:0;height:100%;background:#15161a;color:#fff;overflow:hidden;fon
 #say{min-height:1.4em;max-width:46ch}
 #load button{font:inherit;color:#15161a;background:#ffd23f;border:0;border-radius:8px;min-height:48px;padding:0 24px;cursor:pointer}
 #note{position:fixed;left:12px;bottom:8px;font:500 13px/1.4 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
-#early{position:fixed;right:10px;bottom:8px;font:500 13px/1.4 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
+#early{position:fixed;z-index:1;right:10px;bottom:8px;font:500 13px/1.4 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
 #early a{color:inherit}
-#early.off,.off{display:none}
+#apps{position:fixed;z-index:1;right:24px;top:20px;display:flex;align-items:center;gap:12px;padding:12px 20px 13px;border-radius:7px;text-decoration:none;text-align:left;text-transform:uppercase;font:700 21px/1.05 "Barlow Condensed","Arial Narrow","Roboto Condensed",sans-serif;letter-spacing:.03em;color:#f4efe2;text-shadow:0 -1px 0 #0009;background:linear-gradient(#e8702c,#c9541a);border:1px solid #7d3410;box-shadow:inset 0 1px 0 #ffb68a,inset 0 -2px 0 #8f3c12,0 0 0 4px #1d1b19,0 0 0 5px #4a4640,0 8px 16px 3px #000a}
+#apps:hover,#apps:focus-visible{background:linear-gradient(#f58443,#d9611f)}
+#apps:focus-visible{outline:3px solid #f4efe2;outline-offset:6px}
+#apps:active{transform:translateY(2px)}
+#apps small{display:block;margin-top:4px;font-size:14px;font-weight:600;letter-spacing:.04em}
+#apps[hidden],.off{display:none!important}
 </style>
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
@@ -27,7 +32,8 @@ html,body{margin:0;height:100%;background:#15161a;color:#fff;overflow:hidden;fon
 <body>
 <canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
 <div id="note"></div>
-<div id="early">Early version, expect rough edges. <span id="apps" hidden><a href="download/" target="_blank" rel="noopener">Get the Windows or Mac app</a> · </span><a href="credits.html" target="_blank" rel="noopener">Credits</a></div>
+<div id="early">Early version, expect rough edges. <a href="credits.html" target="_blank" rel="noopener">Credits</a></div>
+<a id="apps" href="download/" target="_blank" rel="noopener" hidden><svg width="24" height="26" viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="3.5" aria-hidden="true"><path d="M12 1v15M5 10l7 7 7-7M2 24h20"/></svg><span>Download the app<small>Free for Windows and Mac</small></span></a>
 <div id="load"><b>chadtat</b><div id="bar"><i></i></div><div id="say">Loading</div></div>
 <script src="index.js"></script>
 <script>
@@ -255,8 +261,8 @@ window.turbo = { load(name, done) {
 })();
  }, playing: false, alone: !!window.TC_ARTIFACT, invite: (location.hash.match(/^#([A-Za-z]{8})$/)?.[1] || '').toUpperCase() };
 window.turboShaders = () => real('shaders.bin' + (window.TC_BUILD ? '?' + window.TC_BUILD : '')).then((r) => r.ok ? r.arrayBuffer() : null);
-setInterval(() => ['early', 'note'].forEach((n) => document.getElementById(n).classList.toggle('off', window.turbo.playing)), 500);
-fetch('download/', { method: 'HEAD' }).then((r) => { document.getElementById('apps').hidden = !r.ok; }, () => {});
+setInterval(() => ['early', 'apps', 'note'].forEach((n) => document.getElementById(n).classList.toggle('off', window.turbo.playing)), 200);
+if (!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) fetch('download/', { method: 'HEAD' }).then((r) => { document.getElementById('apps').hidden = !r.ok; }, () => {});
 addEventListener('beforeunload', (e) => { if (window.turbo.playing) e.preventDefault(); });
 
 window.turbo.warm();
