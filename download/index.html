@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Download chadtat</title>
+<meta name="description" content="chadtat for Windows and Mac. A fast shooter with very short rounds.">
+<link rel="icon" type="image/png" href="../index.icon.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1719;color:#f7f5ef;font:500 18px/1.5 system-ui,sans-serif}
+header{position:relative;height:min(54vh,520px);background:#0b1719 url(menu.jpg) center 60%/cover}
+header::after{content:"";position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(transparent,#0b1719)}
+main{max-width:980px;margin:-48px auto 0;padding:0 24px 64px;position:relative}
+h1{font-size:clamp(32px,6vw,54px);line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:24px;margin:0 0 12px}
+p{margin:0 0 16px;max-width:62ch}
+a{color:#ffb51f}
+.get{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:24px 0}
+.get a{display:block;padding:20px 24px;background:#ffb51f;color:#0b1719;text-decoration:none;border-radius:6px}
+.get a:hover,.get a:focus-visible{background:#ffcb62}
+.get a:focus-visible{outline:4px solid #f7f5ef;outline-offset:2px}
+.get b{display:block;font-size:26px;font-weight:800;line-height:1.2}
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:32px;margin:40px 0}
+ol{margin:0;padding-left:1.3em}li{margin-bottom:10px}
+.quiet{color:#b9c2c0;font-size:16px}
+</style>
+</head>
+<body>
+<header role="img" aria-label="The chadtat menu: the game's name built out of bricks in an empty swimming pool"></header>
+<main>
+<h1>Download chadtat</h1>
+<p>Version 0.5.1. The app is small and downloads the game (331 MB) the first time you start it. After that it keeps itself up to date.</p>
+<div class="get">
+<a href="chadtat-Windows.zip" id="win"><b>Windows</b>39 MB, Windows 10 or newer</a>
+<a href="chadtat-Mac.zip" id="mac"><b>Mac</b>61 MB, Apple or Intel, macOS 11 or newer</a>
+</div>
+<p class="quiet">Nothing to install? <a href="../">Play in the browser</a> with a keyboard and mouse. Browser and app players can play each other.</p>
+<div class="how">
+<section><h2>First start on Windows</h2><ol>
+<li>Right-click the downloaded file, choose Extract All, and open the chadtat folder.</li>
+<li>Open chadtat.exe. If Windows says it protected your PC, press More info, then Run anyway. It says so because the game isn't signed.</li>
+<li>If it asks about the firewall, allow access, so friends can connect.</li>
+</ol></section>
+<section><h2>First start on a Mac</h2><ol>
+<li>Open the downloaded file, and drag chadtat to your Applications folder.</li>
+<li>Open it. Your Mac says it can't check it, because the game isn't signed with Apple. Close that message.</li>
+<li>Go to System Settings, Privacy &amp; Security, scroll down, and press Open Anyway. You only do this once.</li>
+</ol></section>
+</div>
+<p class="quiet">Early version, expect rough edges. <a href="../credits.html">Credits and licenses</a></p>
+</main>
+<script>
+// The button for this computer comes first.
+if (/Mac/.test(navigator.platform)) document.querySelector('.get').prepend(document.getElementById('mac'));
+</script>
+</body>
+</html>
