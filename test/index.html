@@ -20,7 +20,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
-<script>TC_SIZES={"../engine.bin": 9519862, "game.bin": 29399664};TC_BUILD='44815ec4';TC_ARTIFACT=false;TC_KIT=["fine_blued_c-d24e5611", "optic_dot-1a111c7e", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89"]</script>
+<script>TC_SIZES={"../engine.bin": 9519862, "game.bin": 29400280};TC_BUILD='25c0cc4b';TC_ARTIFACT=false;TC_KIT=["fine_blued_c-d24e5611", "optic_dot-1a111c7e", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89"]</script>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
@@ -29,7 +29,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <script src="index.js"></script>
 <script>
 {
-const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":484473608,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
+const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":484474248,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
 const load = document.getElementById('load'), bar = document.querySelector('#bar i'), say = document.getElementById('say');
 const fail = (m) => { say.textContent = m; bar.parentNode.hidden = true; };
 
@@ -94,12 +94,17 @@ document.addEventListener('fullscreenchange', () => {
 // Packs are kept in the browser between visits. A pack's name changes when what's in it does, so only
 // changed ones are fetched after an update.
 const store = window.isSecureContext && window.caches && !window.TC_ARTIFACT ? caches.open('chadtat').catch(() => null) : Promise.resolve(null);
+const arrived = {};  // bytes so far, for the bar that a waiting player sees
 async function bring(file) {
   const c = await store, old = await c?.match(file).catch(() => null);
   if (old) return old.arrayBuffer();
   const r = await real(file);
   if (!r.ok) throw r.status;
-  const b = await r.arrayBuffer();
+  arrived[file] = 0;
+  const b = await new Response(r.body.pipeThrough(new TransformStream({ transform(part, out) {
+    arrived[file] += part.byteLength;
+    out.enqueue(part);
+  } }))).arrayBuffer();
   c?.put(file, new Response(b)).catch(() => {});
   return b;
 }
@@ -135,7 +140,11 @@ window.turbo = { load(name, done) {
   store.then(async (c) => { for (const r of c ? await c.keys() : []) if (!now.has(r.url.split('/').pop())) c.delete(r); }).catch(() => {});
 }, ahead(names) {
   ahead = String(names).split(' ').filter(Boolean); asked = Math.max(asked, ahead.length); more();
-}, steady() {  // the drawing programs that most maps need are built, so hardly any has to be during a round
+}, arrived(names) {
+  return String(names).split(' ').reduce((n, name) => n + (arrived[`packs/${name}.${kind}`] || 0), 0);
+}, prepared() {
+  const s = window.shaders; return s?.total ? s.ready / s.total : 1;
+}, steady() {  // the drawing programs are built, so hardly any has to be during a round
   const s = window.shaders; return !s?.steady || s.steady();
 }, look(low) {  // the graphics step in use, because Low draws with programs of its own
   const s = window.shaders; if (s.look) s.look(low); else s.low = low;
@@ -150,8 +159,11 @@ window.turbo = { load(name, done) {
 //
 // It also has two versions of everything that takes light: one for things no small lamp reaches, one for the rest. The
 // second does for both, because it is told how many lamps there are, so the first is never built.
+//
+// Its texts also have a part for headsets that isn't the same in every browser. The game never uses it, so it is cut out
+// of both sides, or in some browsers nothing on the list would ever fit.
 (() => {
-  const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0, skipped: 0, late: [], began: 0, done: 0 };
+  const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0, strange: 0, skipped: 0, late: [], began: 0, done: 0 };
   const ask = P.getProgramParameter, type = new Map(), text = new Map(), made = new Map(), alias = new Map(), pool = new Map(), known = new Set();
   const swap = (name, fn) => { real[name] = P[name]; P[name] = fn; };
   const key = (v, f, x) => [v, f, JSON.stringify(x || null)];
@@ -159,7 +171,7 @@ window.turbo = { load(name, done) {
 
   const UNUSED = ['DISABLE_REFLECTION_PROBE', 'USE_RADIANCE_MAP', 'BASE_PASS', 'APPLY_TONEMAPPING'].reduce((t, d) => t + `#define ${d}\n`, '#version 300 es\n');
   const unused = (t) => t?.startsWith(UNUSED), kept = new Map();
-  let empty;
+  let empty, listed;
   const put = (k, d) => (pool.get(k[0]) || pool.set(k[0], new Map()).get(k[0])).set(k[1] + k[2], d);
 
   swap('createShader', function (t) { const s = real.createShader.call(this, t); type.set(s, t); return s; });
@@ -167,7 +179,9 @@ window.turbo = { load(name, done) {
     const n = t.startsWith('#version 300 es\n#define DISABLE_') ? t.indexOf('\n\n') : -1, head = n < 0 ? '' : t.slice(0, n);
     return /#define BASE_PASS\b/.test(head) && !/#define MODE_UNSHADED/.test(head) ? head.replace('#define DISABLE_LIGHT_OMNI\n', '') + t.slice(n) : t;
   };
-  swap('shaderSource', function (s, t) { t = lamps(t); text.set(s, { t }); return real.shaderSource.call(this, s, t); });
+  const HEADSET = /#ifdef USE_MULTIVIEW\n[^]*?#else\n(#define ViewIndex uint\(0\)\n#define MAX_VIEWS 1\n)#endif\n/;
+  const plain = (t) => t.replace(HEADSET, '$1');
+  swap('shaderSource', function (s, t) { t = lamps(plain(t)); text.set(s, { t }); return real.shaderSource.call(this, s, t); });
   // Both halves are needed to know the program, so building waits for linkProgram.
   swap('compileShader', function (s) { const t = text.get(s)?.t; if (!known.has(t) && !unused(t)) real.compileShader.call(this, s); else text.get(s).later = true; });
   swap('getShaderParameter', function (s, what) {
@@ -184,6 +198,7 @@ window.turbo = { load(name, done) {
     // Two materials with the same text share one: Godot sets everything again when it goes from one to the other.
     if (got && (!got.used || v.t.includes('SceneData'))) { got.used = true; stat.used++; alias.set(p, got.p); kept.set(got.p, got); return; }
     stat.missed++;
+    if (listed && k && !listed.has(k.join(''))) stat.strange++;
     if (window.turbo.playing) stat.late.push([Math.round(performance.now()), got ? 'again' : 'new', v?.t.split('\n\n')[0].replace(/#define |#version 300 es/g, '').trim().replace(/\n/g, ' ')]);
     if (k && !got) { const d = { p, used: true }; put(k, d); kept.set(p, d); }
     for (const [s, o] of [[m?.v, v], [m?.f, f]]) if (o?.later) { real.compileShader.call(this, s); o.later = false; }
@@ -222,24 +237,25 @@ window.turbo = { load(name, done) {
   // The list: every different line once, then each shader as line numbers, then the programs. A program's last number says
   // which graphics steps draw with it: 1 only Low, 2 only the others, 0 all. The game tells its step with
   // turbo.look(), and until then only those for all steps are built. A 1 after that marks those that most maps need: they come
-  // first, and a match waits for them alone.
+  // first. A match waits for all of them.
   const list = window.turboShaders().then((b) => b && new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()).catch(() => null);
   function build(gl, { lines, shaders, programs, first }) {
-    const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => n.map((i) => lines[i]).join('\n'));
+    const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => plain(n.map((i) => lines[i]).join('\n')));
     const todo = programs.filter((p) => !p[3]), more = [0, 1, 2].map((n) => programs.filter((p) => n && p[3] === n)), doing = [];
     empty ||= blank(gl);
     stat.total = todo.length; stat.first = first; stat.began = Math.round(performance.now());
     const sort = () => { const a = todo.filter((p) => p[4]), b = todo.filter((p) => !p[4]); todo.splice(0, todo.length, ...a, ...b); };
-    stat.steady = () => !todo[0]?.[4] && !doing.some((d) => d.most);
+    listed = new Set(programs.map(([v, f, x]) => key(src[v], src[f], x).join('')));
+    stat.steady = () => !busy;
     sort();
     const make = (type, t) => { const s = gl.createShader(type); real.shaderSource.call(gl, s, t); real.compileShader.call(gl, s); return s; };
-    const start = ([v, f, x, , most]) => {
+    const start = ([v, f, x]) => {
       const p = gl.createProgram(), a = make(gl.VERTEX_SHADER, src[v]), b = make(gl.FRAGMENT_SHADER, src[f]);
       real.attachShader.call(gl, p, a); real.attachShader.call(gl, p, b);
       if (x) real.transformFeedbackVaryings.call(gl, p, x[0], x[1]);
       real.linkProgram.call(gl, p);
       real.deleteShader.call(gl, a); real.deleteShader.call(gl, b);
-      const k = key(src[v], src[f], x), d = { p, most };
+      const k = key(src[v], src[f], x), d = { p };
       known.add(k[0]); known.add(k[1]);
       put(k, d);
       return d;
@@ -252,6 +268,8 @@ window.turbo = { load(name, done) {
     };
     const step = () => {
       if (gl.isContextLost()) return;
+      // A list that doesn't fit this browser helps nobody, so the rest of it isn't built and no match waits for it.
+      if (stat.strange > 60 && stat.strange > stat.used * 4) { stat.total -= todo.length; todo.length = 0; }
       for (let i = doing.length; i--;) {
         const d = doing[i];
         if (ext && !ask.call(gl, d.p, ext.COMPLETION_STATUS_KHR)) continue;
@@ -259,14 +277,14 @@ window.turbo = { load(name, done) {
         if (!ext) ask.call(gl, d.p, gl.LINK_STATUS);  // waits for it
         stat.ready++;
       }
-      // In a round only a few at a time, and none at all where the browser can't build beside the game.
-      const most = window.turbo.playing ? (ext ? 2 : 0) : ext ? Math.max(4, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
+      // None during a match, because the game often waits for the same part of the computer.
+      const most = window.turbo.playing ? 0 : ext ? Math.max(4, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
       while (todo.length && doing.length < most) {
         const p = todo.shift();
         if (find(key(src[p[0]], src[p[1]], p[2]))) stat.ready++;
         else doing.push(start(p));
       }
-      if (todo.length || doing.length) setTimeout(step, 16); else { busy = false; stat.done = Math.round(performance.now()); }
+      if (todo.length || doing.length) setTimeout(step, window.turbo.playing ? 500 : 16); else { busy = false; stat.done = Math.round(performance.now()); }
     };
     step();
     if (stat.low !== undefined) stat.look(stat.low);
