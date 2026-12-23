@@ -166,14 +166,15 @@ window.turbo = { load(name, done) {
 // choice made about light maps, which every real drawing pass makes. On Windows these take 1 to 2 seconds each, more
 // than any other, so an empty program stands in for them all.
 //
-// It also has two versions of everything that takes light: one for things no small lamp reaches, one for the rest. The
-// second does for both, because it is told how many lamps there are, so the first is never built.
+// It also has a program for every mix of fog, sky, bullet marks and mirror pictures that something can be drawn with, and
+// another for things in reach of a small lamp. One that can do all of it stands in for the whole family, and is told each
+// time what to leave out. That is a quarter as many to build.
 //
 // Its texts also have a part for headsets that isn't the same in every browser. The game never uses it, so it is cut out
 // of both sides, or in some browsers nothing on the list would ever fit.
 (() => {
   const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0, strange: 0, skipped: 0, late: [], began: 0, done: 0 };
-  const ask = P.getProgramParameter, type = new Map(), text = new Map(), made = new Map(), alias = new Map(), pool = new Map(), known = new Set();
+  const ask = P.getProgramParameter, type = new Map(), text = new Map(), made = new Map(), alias = new Map(), lacks = new Map(), pool = new Map(), known = new Set();
   const swap = (name, fn) => { real[name] = P[name]; P[name] = fn; };
   const key = (v, f, x) => [v, f, JSON.stringify(x || null)];
   const find = (k) => pool.get(k[0])?.get(k[1] + k[2]);
@@ -184,13 +185,35 @@ window.turbo = { load(name, done) {
   const put = (k, d) => (pool.get(k[0]) || pool.set(k[0], new Map()).get(k[0])).set(k[1] + k[2], d);
 
   swap('createShader', function (t) { const s = real.createShader.call(this, t); type.set(s, t); return s; });
-  const lamps = (t) => {
-    const n = t.startsWith('#version 300 es\n#define DISABLE_') ? t.indexOf('\n\n') : -1, head = n < 0 ? '' : t.slice(0, n);
-    return /#define BASE_PASS\b/.test(head) && !/#define MODE_UNSHADED/.test(head) ? head.replace('#define DISABLE_LIGHT_OMNI\n', '') + t.slice(n) : t;
+  // <family> tools/web_shaders.mjs reads this part too, so that both make the same texts.
+  // Gives a text's stand-in, and what that has to leave out: 1 fog, 2 marks, 4 the mirror picture, 8 the sky.
+  const family = (t) => {
+    const n = t.startsWith('#version 300 es\n#define ') ? t.indexOf('\n\n') : -1, head = t.slice(0, Math.max(n, 0)) + '\n';
+    const has = (d) => head.includes(`#define ${d}\n`), base = has('BASE_PASS');
+    if (!base && !has('USE_ADDITIVE_LIGHTING')) return [t, 0];
+    const FOG = '#define DISABLE_FOG\n', MARKS = '#define USE_DECALS\n#define USE_DECAL_MIPMAPS\n', MIRROR = '#define DISABLE_REFLECTION_PROBE\n', SKY = '#define USE_RADIANCE_MAP\n';
+    const without = has('DISABLE_FOG') * 1 + !has('USE_DECALS') * 2 + (base && has('DISABLE_REFLECTION_PROBE')) * 4 + (base && !has('USE_RADIANCE_MAP')) * 8;
+    let h = head.replace(FOG, '').replace(MARKS, '');
+    if (base) h = h.replace(MIRROR, '').replace(SKY, '');
+    if (base && !has('MODE_UNSHADED')) h = h.replace('#define DISABLE_LIGHT_OMNI\n', '');
+    // the order in which Godot writes them
+    const after = (last, d) => h = h.replace(new RegExp(`^(#version 300 es\\n(?:#define (?:${last})\\w*\\n)*)`), (a) => a + d);
+    if (base) after('DISABLE_|USE_DEPTH_FOG|USE_SUN_', SKY);
+    after('DISABLE_|USE_DEPTH_FOG|USE_SUN_|USE_RADIANCE|USE_LIGHTMAP|USE_SH_', MARKS);
+    let f = t.slice(n + 1);
+    const main = f.lastIndexOf('void main() {');
+    if (f.includes('decal_count; i++')) f = f.slice(0, main) + 'uniform lowp int left_out;\n' + f.slice(main)
+      .replace('if (scene_data_block.data.fog_enabled) {', 'if (scene_data_block.data.fog_enabled && (left_out & 1) == 0) {')
+      .replace('for (uint i = 0u; i < decal_count; i++) {', 'for (uint i = 0u; i < decal_count && (left_out & 2) == 0; i++) {')
+      .replace('reflection_process(refprobe1_texture,', 'if ((left_out & 4) == 0) reflection_process(refprobe1_texture,')
+      .replace('if (scene_data_block.data.use_reflection_cubemap) {', 'if ((left_out & 8) != 0) {\n} else if (scene_data_block.data.use_reflection_cubemap) {')
+      .replace('if (scene_data_block.data.use_ambient_cubemap) {', 'if (scene_data_block.data.use_ambient_cubemap && (left_out & 8) == 0) {');
+    return [h + f, without];
   };
+  // </family>
   const HEADSET = /#ifdef USE_MULTIVIEW\n[^]*?#else\n(#define ViewIndex uint\(0\)\n#define MAX_VIEWS 1\n)#endif\n/;
   const plain = (t) => t.replace(HEADSET, '$1');
-  swap('shaderSource', function (s, t) { t = lamps(plain(t)); text.set(s, { t }); return real.shaderSource.call(this, s, t); });
+  swap('shaderSource', function (s, t) { let without = 0; if (!unused(t)) [t, without] = family(plain(t)); text.set(s, { t, without }); return real.shaderSource.call(this, s, t); });
   // Both halves are needed to know the program, so building waits for linkProgram.
   swap('compileShader', function (s) { const t = text.get(s)?.t; if (!known.has(t) && !unused(t)) real.compileShader.call(this, s); else text.get(s).later = true; });
   swap('getShaderParameter', function (s, what) {
@@ -202,6 +225,7 @@ window.turbo = { load(name, done) {
   swap('linkProgram', function (p) {
     const m = made.get(p), v = text.get(m?.v), f = text.get(m?.f);
     made.delete(p);
+    if (f?.without !== undefined) lacks.set(p, f.without);
     if (unused(v?.t) && unused(f?.t)) { stat.skipped++; alias.set(p, empty ||= blank(this)); return; }
     const k = v && f && key(v.t, f.t, m.x), got = k && find(k);
     // Two materials with the same text share one: Godot sets everything again when it goes from one to the other.
@@ -213,8 +237,19 @@ window.turbo = { load(name, done) {
     for (const [s, o] of [[m?.v, v], [m?.f, f]]) if (o?.later) { real.compileShader.call(this, s); o.later = false; }
     return real.linkProgram.call(this, p);
   });
+  // Tells a stand-in what to leave out this time.
+  const where = new Map();
+  swap('useProgram', function (p) {
+    const q = alias.get(p) || p, n = lacks.get(p);
+    real.useProgram.call(this, q);
+    if (n === undefined) return;
+    let w = where.get(q);
+    if (!w) where.set(q, w = { at: real.getUniformLocation.call(this, q, 'left_out'), n: 0 });
+    if (w.at && w.n !== n) { real.uniform1i.call(this, w.at, n); w.n = n; }
+  });
+  real.getUniformLocation = P.getUniformLocation; real.uniform1i = P.uniform1i;
   for (const n of Object.getOwnPropertyNames(P)) {
-    if (!/^(useProgram|getProgram|getUniform|getActive|getAttribLocation|getFragDataLocation|uniformBlockBinding|validateProgram)/.test(n)) continue;
+    if (!/^(getProgram|getUniform|getActive|getAttribLocation|getFragDataLocation|uniformBlockBinding|validateProgram)/.test(n)) continue;
     const f = P[n];
     P[n] = function (p, ...a) { return f.call(this, alias.get(p) || p, ...a); };
   }
@@ -222,8 +257,9 @@ window.turbo = { load(name, done) {
   // Godot throws a program away with the last material that uses it, and may want it again a round later, so it is kept.
   P.deleteProgram = function (p) {
     const a = alias.get(p), d = kept.get(a || p);
-    alias.delete(p);
+    alias.delete(p); lacks.delete(p);
     if (d) d.used = false;
+    if (!d) where.delete(p);
     if (a || !d) drop.call(this, p);
   };
   const blank = (gl) => {
@@ -249,7 +285,7 @@ window.turbo = { load(name, done) {
   // first. A match waits for all of them.
   const list = window.turboShaders().then((b) => b && new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()).catch(() => null);
   function build(gl, { lines, shaders, programs, first }) {
-    const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => plain(n.map((i) => lines[i]).join('\n')));
+    const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => family(plain(n.map((i) => lines[i]).join('\n')))[0]);
     const todo = programs.filter((p) => !p[3]), more = [0, 1, 2].map((n) => programs.filter((p) => n && p[3] === n)), doing = [];
     empty ||= blank(gl);
     stat.total = todo.length; stat.first = first; stat.began = Math.round(performance.now());
@@ -300,7 +336,7 @@ window.turbo = { load(name, done) {
   }
 })();
  }, playing: false, alone: !!window.TC_ARTIFACT, invite: (location.hash.match(/^#([A-Za-z]{8})$/)?.[1] || '').toUpperCase() };
-window.turboShaders = () => real('shaders.bin' + (window.TC_BUILD ? '?' + window.TC_BUILD : '')).then((r) => r.ok ? r.arrayBuffer() : null);
+window.turboShaders = () => real('shaders-2.bin' + (window.TC_BUILD ? '?' + window.TC_BUILD : '')).then((r) => r.ok ? r.arrayBuffer() : null);
 setInterval(() => ['early', 'apps', 'note'].forEach((n) => document.getElementById(n).classList.toggle('off', window.turbo.playing)), 200);
 if (!/Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) fetch('download/', { method: 'HEAD' }).then((r) => { document.getElementById('apps').hidden = !r.ok; }, () => {});
 addEventListener('beforeunload', (e) => { if (window.turbo.playing) e.preventDefault(); });
