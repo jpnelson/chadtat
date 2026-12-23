@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="robots" content="noindex">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chadtat</title>
+<meta name="claude:search" content="chadtat, a fast first person shooter that plays in the browser. Short rounds in tiny arenas against a bot, with a new map and gun every round. Needs a keyboard and mouse.">
+<style>
+html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;font:600 18px/1.4 system-ui,sans-serif}
+#canvas{display:block;outline:none;touch-action:none}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:18px;background:#171614;text-align:center;padding:24px}
+#load b{font-size:clamp(40px,8vw,84px);line-height:1;letter-spacing:-.02em}
+#bar{width:min(420px,70vw);height:10px;border-radius:3px;background:#0c0c0b;box-shadow:0 1px 0 #3a3733;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#f0702a}
+#say{min-height:1.4em;max-width:46ch}
+#load button{font:inherit;color:#e4dfd2;background:#d95f1f;border:0;border-radius:6px;box-shadow:-3px 5px 0 #0c0c0b,inset 0 1px 0 #f59b63;min-height:48px;padding:0 24px;cursor:pointer}
+#note{position:fixed;left:12px;top:6px;font:500 13px/1.4 system-ui,sans-serif;color:#fff;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+<script>TC_SIZES={"../engine.bin": 9519862, "game.bin": 29399546};TC_BUILD='df458113';TC_ARTIFACT=false;TC_KIT=["fine_blued_c-d24e5611", "optic_dot-1a111c7e", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89"]</script>
+</head>
+<body>
+<canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
+<div id="note"></div>
+<div id="load"><b>chadtat</b><div id="bar"><i></i></div><div id="say">Loading</div></div>
+<script src="index.js"></script>
+<script>
+{
+const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":484473496,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
+const load = document.getElementById('load'), bar = document.querySelector('#bar i'), say = document.getElementById('say');
+const fail = (m) => { say.textContent = m; bar.parentNode.hidden = true; };
+
+// The engine asks for index.wasm and index.zip. Both sit on the server packed smaller,
+// under names no host tries to unpack or refuse by itself.
+const files = window.TC_ARTIFACT ? {
+  'index.wasm': ['index.wasm', 'application/wasm', false], 'index.pck': ['game.pck', 'application/octet-stream', false],
+} : { 'index.wasm': ['../engine.bin', 'application/wasm', true], 'index.zip': ['game.bin', 'application/octet-stream', false] };
+let real = window.fetch.bind(window);
+
+// Opened straight from a folder, a page may not fetch. There every file has a copy with .js
+// on its name, holding the same bytes as text, and a page may always load a script.
+if (location.protocol === 'file:') {
+  const waiting = {};
+  window.turboFile = (name, text) => waiting[name](Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+  const local = (name) => new Promise((yes, no) => {
+    const s = document.createElement('script');
+    waiting[name] = (b) => { delete waiting[name]; s.remove(); yes(b); };
+    s.onerror = () => no(new Error('missing ' + name));
+    s.src = name + '.js';
+    document.head.append(s);
+  });
+  real = async (what) => new Response(await local(String(what.url || what).split('?')[0]));
+  const add = AudioWorklet.prototype.addModule;
+  AudioWorklet.prototype.addModule = async function (name) {
+    return add.call(this, 'data:text/javascript,' + encodeURIComponent(new TextDecoder().decode(await local(name))));
+  };
+}
+const got = {}, total = Object.values(sizes).reduce((a, b) => a + b, 0);
+window.fetch = async (what, how) => {
+  const f = files[String(what.url || what).split('?')[0].split('/').pop()];
+  if (!f) return real(what, how);
+  const r = await real(f[0] + (window.TC_BUILD ? '?' + window.TC_BUILD : ''), how);
+  if (!r.ok) return r;
+  got[f[0]] = 0;
+  let s = r.body.pipeThrough(new TransformStream({ transform(c, out) {
+    got[f[0]] += c.byteLength;
+    const n = Object.values(got).reduce((a, b) => a + b, 0);
+    if (n >= total) players();
+    bar.style.width = Math.min(100, n / total * 100) + '%';
+    say.textContent = n < total ? `Loading, ${(n / 1e6).toFixed(0)} of ${(total / 1e6).toFixed(0)} MB` : 'Starting';
+    out.enqueue(c);
+  } }));
+  if (f[2]) s = s.pipeThrough(new DecompressionStream('gzip'));
+  return new Response(s, { headers: { 'content-type': f[1] } });
+};
+
+// Ask for the mouse's own movement, without the system's acceleration, where the browser can.
+const lock = Element.prototype.requestPointerLock;
+if (lock) Element.prototype.requestPointerLock = function () {
+  const plain = () => { try { const p = lock.call(this); p?.catch?.(() => {}); } catch {} };
+  try { const p = lock.call(this, { unadjustedMovement: true }); p?.catch?.((e) => { if (e.name === 'NotSupportedError') plain(); }); } catch { plain(); }
+};
+
+// In full screen, Chrome and Edge can hand the game keys that would otherwise close or change the tab, so
+// that sliding on Ctrl while walking on W is safe there.
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) navigator.keyboard?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'KeyE', 'KeyC', 'KeyT', 'KeyN'])?.catch?.(() => {});
+  else navigator.keyboard?.unlock?.();
+});
+
+// Packs are kept in the browser between visits. A pack's name changes when what's in it does, so only
+// changed ones are fetched after an update.
+const store = window.isSecureContext && window.caches && !window.TC_ARTIFACT ? caches.open('chadtat').catch(() => null) : Promise.resolve(null);
+async function bring(file) {
+  const c = await store, old = await c?.match(file).catch(() => null);
+  if (old) return old.arrayBuffer();
+  const r = await real(file);
+  if (!r.ok) throw r.status;
+  const b = await r.arrayBuffer();
+  c?.put(file, new Response(b)).catch(() => {});
+  return b;
+}
+// The players and what else every match needs come right after the game itself, before it has even started, and
+// nothing for later rounds is fetched beside them.
+const kit = {};
+let urgent = 0;
+const fetched = (file) => { urgent++; return bring(file).finally(() => { urgent--; }); };
+const players = () => { for (const n of window.TC_KIT || []) if (!kit[n]) { kit[n] = fetched(`packs/${n}.${kind}`); kit[n].catch(() => {}); } };
+// What the coming rounds need is fetched quietly, and none of it is started during a round.
+let ahead = [], asked = 0, busy = 0;
+async function more() {
+  while (busy < 3 && ahead.length && !window.turbo.playing && !urgent) {
+    const file = `packs/${ahead.shift()}.${kind}`;
+    busy++;
+    store.then(async (c) => { if (c && !await c.match(file)) { const r = await real(file); if (r.ok) await c.put(file, r); } }).catch(() => {}).finally(() => { busy--; more(); });
+  }
+}
+if (location.protocol !== 'file:') setInterval(() => {
+  more();
+  const s = window.shaders, note = document.getElementById('note');
+  if (note) note.textContent = s?.total && s.ready < s.total ? `Preparing graphics, ${Math.round(s.ready / s.total * 100)}%` : ahead.length + busy ? `Getting the next maps ready, ${Math.round((1 - (ahead.length + busy) / asked) * 100)}%` : '';
+}, 500);
+const kind = window.TC_ARTIFACT ? 'pck' : 'bin';
+cfg.mainPack = window.TC_ARTIFACT ? 'index.pck' : 'index.zip';
+// What the game asks of the page: its map and gun packs, and not to close by accident mid-match.
+window.turbo = { load(name, done) {
+  const b = kit[name] || fetched(`packs/${name}.${kind}`);
+  delete kit[name];
+  b.then(done, () => done(null));
+}, tidy(names) {  // gives back the room that packs of older versions take
+  const now = new Set(String(names).split(' ').map((n) => `${n}.${kind}`));
+  store.then(async (c) => { for (const r of c ? await c.keys() : []) if (!now.has(r.url.split('/').pop())) c.delete(r); }).catch(() => {});
+}, ahead(names) {
+  ahead = String(names).split(' ').filter(Boolean); asked = Math.max(asked, ahead.length); more();
+}, steady() {  // every drawing program is built, so none has to be during a round
+  const s = window.shaders; return !s || !s.total || s.ready >= s.total;
+}, look(low) {  // the graphics step in use, because Low draws with programs of its own
+  const s = window.shaders; if (s.look) s.look(low); else s.low = low;
+}, warm() { // A browser builds each drawing program when something is first drawn with it, and the picture stands still
+// meanwhile: up to a second for each on some computers, about 200 times. This builds them all in the background while the
+// menu is up, from shaders.bin, the list that tools/web_shaders.mjs records. When the game asks for one, the
+// finished one is handed over. A program that isn't on the list is built the usual way.
+//
+// Godot also asks for four programs per material that it never draws with: each kind of light switched on, but no
+// choice made about light maps, which every real drawing pass makes. On Windows these take 1 to 2 seconds each, more
+// than any other, so an empty program stands in for them all.
+//
+// It also has two versions of everything that takes light: one for things no small lamp reaches, one for the rest. The
+// second does for both, because it is told how many lamps there are, so the first is never built.
+(() => {
+  const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0, skipped: 0, late: [], began: 0, done: 0 };
+  const ask = P.getProgramParameter, type = new Map(), text = new Map(), made = new Map(), alias = new Map(), pool = new Map(), known = new Set();
+  const swap = (name, fn) => { real[name] = P[name]; P[name] = fn; };
+  const key = (v, f, x) => [v, f, JSON.stringify(x || null)];
+  const find = (k) => pool.get(k[0])?.get(k[1] + k[2]);
+
+  const UNUSED = ['DISABLE_REFLECTION_PROBE', 'USE_RADIANCE_MAP', 'BASE_PASS', 'APPLY_TONEMAPPING'].reduce((t, d) => t + `#define ${d}\n`, '#version 300 es\n');
+  const unused = (t) => t?.startsWith(UNUSED), kept = new Map();
+  let empty;
+  const put = (k, d) => (pool.get(k[0]) || pool.set(k[0], new Map()).get(k[0])).set(k[1] + k[2], d);
+
+  swap('createShader', function (t) { const s = real.createShader.call(this, t); type.set(s, t); return s; });
+  const lamps = (t) => {
+    const n = t.startsWith('#version 300 es\n#define DISABLE_') ? t.indexOf('\n\n') : -1, head = n < 0 ? '' : t.slice(0, n);
+    return /#define BASE_PASS\b/.test(head) && !/#define MODE_UNSHADED/.test(head) ? head.replace('#define DISABLE_LIGHT_OMNI\n', '') + t.slice(n) : t;
+  };
+  swap('shaderSource', function (s, t) { t = lamps(t); text.set(s, { t }); return real.shaderSource.call(this, s, t); });
+  // Both halves are needed to know the program, so building waits for linkProgram.
+  swap('compileShader', function (s) { const t = text.get(s)?.t; if (!known.has(t) && !unused(t)) real.compileShader.call(this, s); else text.get(s).later = true; });
+  swap('getShaderParameter', function (s, what) {
+    return text.get(s)?.later && what === this.COMPILE_STATUS ? true : real.getShaderParameter.call(this, s, what);
+  });
+  swap('attachShader', function (p, s) { const m = made.get(p) || {}; made.set(p, m); m[type.get(s) === this.VERTEX_SHADER ? 'v' : 'f'] = s; return real.attachShader.call(this, p, s); });
+  swap('transformFeedbackVaryings', function (p, names, mode) { const m = made.get(p) || {}; made.set(p, m); m.x = [names, mode]; return real.transformFeedbackVaryings.call(this, p, names, mode); });
+  swap('deleteShader', function (s) { text.delete(s); type.delete(s); return real.deleteShader.call(this, s); });
+  swap('linkProgram', function (p) {
+    const m = made.get(p), v = text.get(m?.v), f = text.get(m?.f);
+    made.delete(p);
+    if (unused(v?.t) && unused(f?.t)) { stat.skipped++; alias.set(p, empty ||= blank(this)); return; }
+    const k = v && f && key(v.t, f.t, m.x), got = k && find(k);
+    // Two materials with the same text share one: Godot sets everything again when it goes from one to the other.
+    if (got && (!got.used || v.t.includes('SceneData'))) { got.used = true; stat.used++; alias.set(p, got.p); kept.set(got.p, got); return; }
+    stat.missed++;
+    if (window.turbo.playing) stat.late.push([Math.round(performance.now()), got ? 'again' : 'new', v?.t.split('\n\n')[0].replace(/#define |#version 300 es/g, '').trim().replace(/\n/g, ' ')]);
+    if (k && !got) { const d = { p, used: true }; put(k, d); kept.set(p, d); }
+    for (const [s, o] of [[m?.v, v], [m?.f, f]]) if (o?.later) { real.compileShader.call(this, s); o.later = false; }
+    return real.linkProgram.call(this, p);
+  });
+  for (const n of Object.getOwnPropertyNames(P)) {
+    if (!/^(useProgram|getProgram|getUniform|getActive|getAttribLocation|getFragDataLocation|uniformBlockBinding|validateProgram)/.test(n)) continue;
+    const f = P[n];
+    P[n] = function (p, ...a) { return f.call(this, alias.get(p) || p, ...a); };
+  }
+  const drop = P.deleteProgram;
+  // Godot throws a program away with the last material that uses it, and may want it again a round later, so it is kept.
+  P.deleteProgram = function (p) {
+    const a = alias.get(p), d = kept.get(a || p);
+    alias.delete(p);
+    if (d) d.used = false;
+    if (a || !d) drop.call(this, p);
+  };
+  const blank = (gl) => {
+    const p = gl.createProgram();
+    for (const [t, c] of [[gl.VERTEX_SHADER, 'void main() { gl_Position = vec4(0.0); }'], [gl.FRAGMENT_SHADER, 'precision mediump float; out vec4 c; void main() { c = vec4(0.0); }']]) {
+      const s = real.createShader.call(gl, t);
+      real.shaderSource.call(gl, s, '#version 300 es\n' + c); real.compileShader.call(gl, s); real.attachShader.call(gl, p, s);
+    }
+    real.linkProgram.call(gl, p);
+    return p;
+  };
+
+  const open = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...a) {
+    const gl = open.call(this, kind, ...a);
+    if (gl && kind === 'webgl2' && this.id === 'canvas' && !stat.started) { stat.started = true; list.then((l) => l && build(gl, l)); }
+    return gl;
+  };
+
+  // The list: every different line once, then each shader as line numbers, then the programs. A program's last number says
+  // which graphics steps draw with it: 1 only Low, 2 only the others, 0 all. The game tells its step with
+  // turbo.look(), and until then only those for all steps are built.
+  const list = window.turboShaders().then((b) => b && new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()).catch(() => null);
+  function build(gl, { lines, shaders, programs, first }) {
+    const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => n.map((i) => lines[i]).join('\n'));
+    const todo = programs.filter((p) => !p[3]), more = [0, 1, 2].map((n) => programs.filter((p) => n && p[3] === n)), doing = [];
+    empty ||= blank(gl);
+    stat.total = todo.length; stat.first = first; stat.began = Math.round(performance.now());
+    const make = (type, t) => { const s = gl.createShader(type); real.shaderSource.call(gl, s, t); real.compileShader.call(gl, s); return s; };
+    const start = ([v, f, x]) => {
+      const p = gl.createProgram(), a = make(gl.VERTEX_SHADER, src[v]), b = make(gl.FRAGMENT_SHADER, src[f]);
+      real.attachShader.call(gl, p, a); real.attachShader.call(gl, p, b);
+      if (x) real.transformFeedbackVaryings.call(gl, p, x[0], x[1]);
+      real.linkProgram.call(gl, p);
+      real.deleteShader.call(gl, a); real.deleteShader.call(gl, b);
+      const k = key(src[v], src[f], x), d = { p };
+      known.add(k[0]); known.add(k[1]);
+      put(k, d);
+      return d;
+    };
+    let busy = true;
+    stat.look = (low) => {
+      const part = more[low ? 1 : 2].splice(0);
+      todo.push(...part); stat.total += part.length;
+      if (!busy) { busy = true; step(); }
+    };
+    const step = () => {
+      if (gl.isContextLost()) return;
+      for (let i = doing.length; i--;) {
+        const d = doing[i];
+        if (ext && !ask.call(gl, d.p, ext.COMPLETION_STATUS_KHR)) continue;
+        doing.splice(i, 1);
+        if (!ext) ask.call(gl, d.p, gl.LINK_STATUS);  // waits for it
+        stat.ready++;
+      }
+      // In a round only a few at a time, and none at all where the browser can't build beside the game.
+      const most = window.turbo.playing ? (ext ? 2 : 0) : ext ? Math.max(4, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
+      while (todo.length && doing.length < most) {
+        const [v, f, x] = todo.shift();
+        if (find(key(src[v], src[f], x))) stat.ready++;
+        else doing.push(start([v, f, x]));
+      }
+      if (todo.length || doing.length) setTimeout(step, 16); else { busy = false; stat.done = Math.round(performance.now()); }
+    };
+    step();
+    if (stat.low !== undefined) stat.look(stat.low);
+  }
+})();
+ }, playing: false, alone: !!window.TC_ARTIFACT, invite: (location.hash.match(/^#([A-Za-z]{8})$/)?.[1] || '').toUpperCase() };
+window.turboShaders = () => real('shaders.bin' + (window.TC_BUILD ? '?' + window.TC_BUILD : '')).then((r) => r.ok ? r.arrayBuffer() : null);
+addEventListener('beforeunload', (e) => { if (window.turbo.playing) e.preventDefault(); });
+
+window.turbo.warm();
+const missing = Engine.getMissingFeatures({ threads: false });
+const start = () => new Engine(cfg).startGame({}).then(() => load.remove(), (e) => { console.error(e); fail('The game could not start. ' + (e.message || e)); });
+const handheld = /Android|iPhone|iPad|Mobile/.test(navigator.userAgent) || !matchMedia('(any-pointer: fine)').matches;
+if (missing.length) fail('This browser is missing: ' + missing.join(', ') + '. Try the newest Chrome, Edge or Firefox.');
+else if (handheld) {
+  // Nothing is downloaded until they say so, because the game can't be played by touch.
+  fail('This game needs a keyboard and a mouse. Open this page on a computer to play.');
+  const go = document.createElement('button');
+  go.textContent = 'I have both, start anyway';
+  go.onclick = () => { go.remove(); bar.parentNode.hidden = false; say.textContent = 'Loading'; start(); };
+  load.append(go);
+} else start();
+}
+</script>
+</body>
+</html>
+
