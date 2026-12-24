@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
-<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 36384468};TC_BUILD='a501561c';TC_ARTIFACT=false;TC_KIT=["city-2f64f836", "fine_birch_c-b0ae98a7", "optic_dot-269eaf22", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89", "lobby-332cc107"];TC_PACKS="https://jpnelson.github.io/chadtat-maps-1/ https://jpnelson.github.io/chadtat-maps-2/ https://jpnelson.github.io/chadtat-maps-3/ https://jpnelson.github.io/chadtat-maps-4/ https://jpnelson.github.io/chadtat-maps-3/ https://jpnelson.github.io/chadtat-maps-4/"</script>
+<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 36387820};TC_BUILD='55f107b9';TC_ARTIFACT=false;TC_KIT=["city-2f64f836", "fine_birch_c-b0ae98a7", "optic_dot-269eaf22", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89", "lobby-332cc107"];TC_PACKS="https://jpnelson.github.io/chadtat-maps-1/ https://jpnelson.github.io/chadtat-maps-2/ https://jpnelson.github.io/chadtat-maps-3/ https://jpnelson.github.io/chadtat-maps-4/ https://jpnelson.github.io/chadtat-maps-3/ https://jpnelson.github.io/chadtat-maps-4/"</script>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
@@ -38,7 +38,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <script src="index.js"></script>
 <script>
 {
-const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2105147440,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
+const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2105150800,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
 const load = document.getElementById('load'), bar = document.querySelector('#bar i'), say = document.getElementById('say');
 const fail = (m) => { say.textContent = m; bar.parentNode.hidden = true; };
 
@@ -151,11 +151,14 @@ window.turbo = { load(name, done) {
   const now = new Set(String(names).split(' ').map((n) => `${n}.${kind}`));
   store.then(async (c) => { for (const r of c ? await c.keys() : []) if (!now.has(r.url.split('/').pop())) c.delete(r); }).catch(() => {});
 }, ahead(names) {
-  ahead = String(names).split(' ').filter(Boolean); asked = Math.max(asked, ahead.length); more();
+  ahead = String(names).split(' ').filter(Boolean); asked = Math.max(asked, ahead.length);
+  const s = window.shaders, maps = ahead.map((n) => n.replace(/-\w+$/, ''));  // their drawing programs come early too
+  if (s?.ahead) s.ahead(maps); else if (s) s.maps = maps;
+  more();
 }, arrived(names) {
   return String(names).split(' ').reduce((n, name) => n + (arrived[`packs/${name}.${kind}`] || 0), 0);
 }, prepared() {
-  const s = window.shaders; return s?.total ? s.ready / s.total : 1;
+  const s = window.shaders; return s?.share ? s.share() : s?.total ? s.ready / s.total : 1;  // of what the coming match waits for
 }, steady() {  // the drawing programs are built, so hardly any has to be during a round
   const s = window.shaders; return !s?.steady || s.steady();
 }, look(low) {  // the graphics step in use, because Low draws with programs of its own
@@ -175,10 +178,14 @@ window.turbo = { load(name, done) {
 // another for things in reach of a small lamp. One that can do all of it stands in for the whole family, and is told each
 // time what to leave out. That is a quarter as many to build.
 //
+// Even a finished program isn't quite finished. On a Mac and on Windows the browser builds its last part at the first draw, and again for every
+// new mix of what it draws into, how it blends and what a shape's points hold. So each is also drawn once behind the menu, in every
+// state that the recording saw it in: one triangle without a size, into a picture of one pixel that nobody sees.
+//
 // Its texts also have a part for headsets that isn't the same in every browser. The game never uses it, so it is cut out
 // of both sides, or in some browsers nothing on the list would ever fit.
 (() => {
-  const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0, strange: 0, skipped: 0, late: [], began: 0, done: 0 };
+  const P = WebGL2RenderingContext.prototype, real = {}, stat = window.shaders = { ready: 0, total: 0, first: 0, used: 0, missed: 0, strange: 0, skipped: 0, late: [], drawn: 0, drawing: 0, began: 0, done: 0 };
   const ask = P.getProgramParameter, type = new Map(), text = new Map(), made = new Map(), alias = new Map(), lacks = new Map(), pool = new Map(), known = new Set();
   const swap = (name, fn) => { real[name] = P[name]; P[name] = fn; };
   const key = (v, f, x) => [v, f, JSON.stringify(x || null)];
@@ -236,7 +243,7 @@ window.turbo = { load(name, done) {
     if (unused(v?.t) && unused(f?.t)) { stat.skipped++; alias.set(p, empty ||= blank(this)); return; }
     const k = v && f && key(v.t, f.t, m.x), got = k && find(k);
     // Two materials with the same text share one: Godot sets everything again when it goes from one to the other.
-    if (got && (!got.used || v.t.includes('SceneData'))) { got.used = true; stat.used++; alias.set(p, got.p); kept.set(got.p, got); return; }
+    if (got && (!got.used || v.t.includes('SceneData'))) { got.used = true; learn(this, got.p).used = true; stat.used++; alias.set(p, got.p); kept.set(got.p, got); return; }
     stat.missed++;
     if (listed && k && !listed.has(k.join(''))) stat.strange++;
     if (window.turbo.playing) stat.late.push([Math.round(performance.now()), got ? 'again' : 'new', v?.t.split('\n\n')[0].replace(/#define |#version 300 es/g, '').trim().replace(/\n/g, ' ')]);
@@ -248,7 +255,7 @@ window.turbo = { load(name, done) {
   const where = new Map();
   swap('useProgram', function (p) {
     const q = alias.get(p) || p, n = lacks.get(p);
-    real.useProgram.call(this, q);
+    real.useProgram.call(this, q); now.program = q;
     if (n === undefined) return;
     let w = where.get(q);
     if (!w) where.set(q, w = { at: real.getUniformLocation.call(this, q, 'left_out'), n: 0 });
@@ -263,7 +270,7 @@ window.turbo = { load(name, done) {
   // When a program is first used, the engine asks for the name of every number it can be given, one at a time: some 200, of
   // which all but about 20 lie in blocks that it never asks for by name. 250 programs at a round's start made that a second. So
   // it only hears of those 20, and for programs from the list everything it will ask is looked up behind the menu.
-  const facts = new Map(), ask1 = P.getProgramParameter, name1 = P.getActiveUniform, at1 = P.getUniformLocation;
+  const blockTo = P.uniformBlockBinding, facts = new Map(), ask1 = P.getProgramParameter, name1 = P.getActiveUniform, at1 = P.getUniformLocation;
   const learn = (gl, p) => {
     let d = facts.get(p);
     if (d) return d;
@@ -294,9 +301,17 @@ window.turbo = { load(name, done) {
   };
   // At the end of each frame the engine asks whether a part of the picture is cut off. The answer only comes once the graphics card's
   // side has caught up with everything asked of it, so the game stood still for that long, every frame. It is known here.
-  const on = P.enable, off = P.disable, value = P.getParameter, CUT = 3089;  // SCISSOR_TEST
-  P.enable = function (what) { if (what === CUT) this.cut = true; return on.call(this, what); };
-  P.disable = function (what) { if (what === CUT) this.cut = false; return off.call(this, what); };
+  const on = P.enable, off = P.disable, value = P.getParameter, CUT = 3089, BLEND = 3042, NONE = 35977, SOFT = 32926;  // SCISSOR_TEST, RASTERIZER_DISCARD, SAMPLE_ALPHA_TO_COVERAGE
+  P.enable = function (what) { if (what === CUT) this.cut = true; else if (what === BLEND) now.blend = true; else if (what === NONE) now.none = true; else if (what === SOFT) now.soft = true; return on.call(this, what); };
+  P.disable = function (what) { if (what === CUT) this.cut = false; else if (what === BLEND) now.blend = false; else if (what === NONE) now.none = false; else if (what === SOFT) now.soft = false; return off.call(this, what); };
+  // What else has to be put back after a draw of our own, noted because asking the browser takes as long.
+  const now = { blend: false, none: false, soft: false, program: null, eq: [32774, 32774], fn: [1, 0, 1, 0], mask: [true, true, true, true], view: null, samples: 0, layer: null, smooth: new Set() };  // smooth: pictures with smoothed edges that exist right now
+  const note = (name, f) => { const o = real[name] = P[name]; P[name] = function (...a) { f(...a); return o.apply(this, a); }; };
+  note('blendEquation', (e) => { now.eq = [e, e]; }); note('blendEquationSeparate', (...a) => { now.eq = a; });
+  note('blendFunc', (a, b) => { now.fn = [a, b, a, b]; }); note('blendFuncSeparate', (...a) => { now.fn = a; });
+  note('colorMask', (...a) => { now.mask = a; }); note('viewport', (...a) => { now.view = a; });
+  note('bindRenderbuffer', (_, r) => { now.layer = r; }); note('deleteRenderbuffer', (r) => { now.smooth.delete(r); });
+  note('renderbufferStorageMultisample', (_, n) => { if (n > 1) { now.samples = n; now.smooth.add(now.layer); } });
   P.getParameter = function (what) { return what === CUT ? !!this.cut : value.call(this, what); };
   const blank = (gl) => {
     const p = gl.createProgram();
@@ -306,6 +321,98 @@ window.turbo = { load(name, done) {
     }
     real.linkProgram.call(gl, p);
     return p;
+  };
+
+  // Draws programs once: a list of [program, state], with states as tools/web_states.js notes them.
+  const drawer = (gl) => {
+    const zeros = gl.createBuffer(), frames = new Map(), shapes = new Map(), own = gl.createTransformFeedback(), outs = [];
+    const FEED = gl.getParameter(gl.MAX_UNIFORM_BUFFER_BINDINGS) - 1, UNITS = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS);
+    const TEX = [[gl.TEXTURE_2D, gl.TEXTURE_BINDING_2D], [gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BINDING_CUBE_MAP], [gl.TEXTURE_2D_ARRAY, gl.TEXTURE_BINDING_2D_ARRAY], [gl.TEXTURE_3D, gl.TEXTURE_BINDING_3D]];
+    const SIZED = { [gl.RGBA]: gl.RGBA8, [gl.RGB]: gl.RGB8, [gl.DEPTH_COMPONENT]: gl.DEPTH_COMPONENT24, [gl.DEPTH_STENCIL]: gl.DEPTH24_STENCIL8, [-1]: gl.RGBA8 };
+    const units = new Map();  // one place for each kind of picture a program can read, with none in it
+    const place = (type) => units.get(type) ?? units.set(type, UNITS - 1 - units.size).get(type);
+    const reads = (u) => u.type >= 0x8B5E && u.type <= 0x8B62 || u.type >= 0x8DC1 && u.type <= 0x8DD7 && u.type !== 0x8DC6 && !(u.type >= 0x8DC7 && u.type <= 0x8DC9);
+    let begun = false;
+    const frame = (s) => {
+      const n = s.s > 1 ? now.samples || s.s : 0, k = [s.f, s.d, n].join('|');
+      let f = frames.get(k);
+      if (f) { gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f); return; }
+      f = gl.createFramebuffer(); frames.set(k, f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f);
+      const held = gl.getParameter(gl.RENDERBUFFER_BINDING);
+      const layer = (point, format) => {
+        const r = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, r);
+        real.renderbufferStorageMultisample.call(gl, gl.RENDERBUFFER, n, SIZED[format] || format, 1, 1);
+        gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, point, gl.RENDERBUFFER, r);
+      };
+      s.f.forEach((c, i) => { if (c) layer(gl.COLOR_ATTACHMENT0 + i, c); });
+      if (s.d) layer([gl.DEPTH_STENCIL, gl.DEPTH24_STENCIL8, gl.DEPTH32F_STENCIL8].includes(s.d) ? gl.DEPTH_STENCIL_ATTACHMENT : gl.DEPTH_ATTACHMENT, s.d);
+      if (!s.f.length && !s.d) layer(gl.COLOR_ATTACHMENT0, gl.RGBA8);
+      gl.drawBuffers(s.f.length ? s.f.map((c, i) => c ? gl.COLOR_ATTACHMENT0 + i : gl.NONE) : [s.d ? gl.NONE : gl.COLOR_ATTACHMENT0]);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, held);
+    };
+    const shape = (s) => {
+      const k = JSON.stringify(s.a);
+      let v = shapes.get(k);
+      if (v) { gl.bindVertexArray(v); return; }
+      v = gl.createVertexArray(); shapes.set(k, v); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, zeros);
+      for (const [i, n, type, norm, whole, stride, div] of s.a) {
+        gl.enableVertexAttribArray(i);
+        whole ? gl.vertexAttribIPointer(i, n, type, stride, 0) : gl.vertexAttribPointer(i, n, type, !!norm, stride, 0);
+        gl.vertexAttribDivisor(i, div);
+      }
+    };
+    return (jobs) => {
+      const held = { array: gl.getParameter(gl.VERTEX_ARRAY_BINDING), buffer: gl.getParameter(gl.ARRAY_BUFFER_BINDING), block: gl.getParameter(gl.UNIFORM_BUFFER_BINDING), to: gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING), unit: gl.getParameter(gl.ACTIVE_TEXTURE), pics: new Map(), given: new Map() };
+      gl.bindBuffer(gl.ARRAY_BUFFER, zeros);
+      if (!begun) { begun = true; gl.bufferData(gl.ARRAY_BUFFER, 65536, gl.STATIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, held.buffer); const u = gl.createBuffer(); gl.bindBufferBase(gl.UNIFORM_BUFFER, FEED, u); gl.bufferData(gl.UNIFORM_BUFFER, 65536, gl.STATIC_DRAW); }
+      off.call(gl, CUT); real.viewport.call(gl, 0, 0, 1, 1);
+      for (const [p, s, x] of jobs) {
+        const d = learn(gl, p), was = [];
+        real.useProgram.call(gl, p);
+        if (d.used) for (const i of d.blocks.values()) was.push([i, gl.getActiveUniformBlockParameter(p, i, gl.UNIFORM_BLOCK_BINDING)]);
+        for (const i of d.blocks.values()) blockTo.call(gl, p, i, FEED);
+        for (const u of d.names) if (reads(u)) {
+          const at = d.at.get(u.name), n = place(u.type);
+          if (d.used) was.push([at, u.size > 1 ? Array.from({ length: u.size }, (_, i) => gl.getUniform(p, at1.call(gl, p, u.name.replace('[0]', `[${i}]`)))) : [gl.getUniform(p, at)]]);
+          gl.uniform1iv(at, Array(u.size).fill(n));
+          if (!held.pics.has(n)) {
+            gl.activeTexture(gl.TEXTURE0 + n);
+            held.pics.set(n, TEX.map(([t, b]) => { const had = gl.getParameter(b); if (had) gl.bindTexture(t, null); return had; }));
+          }
+        }
+        frame(s); shape(s);
+        for (const [i, type] of d.inputs ||= Array.from({ length: ask1.call(gl, p, gl.ACTIVE_ATTRIBUTES) }, (_, i) => gl.getActiveAttrib(p, i)).map((a) => [gl.getAttribLocation(p, a.name), a.type])) {
+          const whole = type === gl.UNSIGNED_INT || type >= gl.UNSIGNED_INT_VEC2 && type <= gl.UNSIGNED_INT_VEC4, signed = type === gl.INT || type >= gl.INT_VEC2 && type <= gl.INT_VEC4;
+          if (i < 0 || s.a.some((a) => a[0] === i)) continue;
+          if (!held.given.has(i)) held.given.set(i, gl.getVertexAttrib(i, gl.CURRENT_VERTEX_ATTRIB));
+          whole ? gl.vertexAttribI4ui(i, 0, 0, 0, 0) : signed ? gl.vertexAttribI4i(i, 0, 0, 0, 0) : gl.vertexAttrib4f(i, 0, 0, 0, 0);
+        }
+        (s.b ? on : off).call(gl, BLEND); (s.r ? on : off).call(gl, NONE); (s.c ? on : off).call(gl, SOFT);
+        if (s.b) { real.blendEquationSeparate.call(gl, s.b[0], s.b[1]); real.blendFuncSeparate.call(gl, ...s.b.slice(2)); }
+        real.colorMask.call(gl, !!(s.m & 1), !!(s.m & 2), !!(s.m & 4), !!(s.m & 8));
+        if (x) {
+          gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, own);
+          for (let i = 0; i < (x[1] === gl.SEPARATE_ATTRIBS ? x[0].length : 1); i++) {
+            const fresh = !outs[i];
+            gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, i, outs[i] ||= gl.createBuffer());
+            if (fresh) gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 4096, gl.DYNAMIC_COPY);
+          }
+          gl.beginTransformFeedback(gl.POINTS);
+        }
+        gl.drawArraysInstanced(x ? gl.POINTS : gl.TRIANGLES, 0, x ? 1 : 3, 1);
+        if (x) { gl.endTransformFeedback(); gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, null); gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, null); }
+        for (const [at, v] of was) Array.isArray(v) ? gl.uniform1iv(at, v) : blockTo.call(gl, p, at, v);
+        stat.drawn++;
+      }
+      for (const [i, v] of held.given) v instanceof Uint32Array ? gl.vertexAttribI4uiv(i, v) : v instanceof Int32Array ? gl.vertexAttribI4iv(i, v) : gl.vertexAttrib4fv(i, v);
+      for (const [n, had] of held.pics) if (had.some((t) => t)) { gl.activeTexture(gl.TEXTURE0 + n); had.forEach((t, i) => { if (t) gl.bindTexture(TEX[i][0], t); }); }
+      gl.activeTexture(held.unit);
+      gl.bindVertexArray(held.array); gl.bindBuffer(gl.ARRAY_BUFFER, held.buffer); gl.bindBuffer(gl.UNIFORM_BUFFER, held.block); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, held.to);
+      (gl.cut ? on : off).call(gl, CUT); (now.blend ? on : off).call(gl, BLEND); (now.none ? on : off).call(gl, NONE); (now.soft ? on : off).call(gl, SOFT);
+      real.blendEquationSeparate.call(gl, ...now.eq); real.blendFuncSeparate.call(gl, ...now.fn); real.colorMask.call(gl, ...now.mask);
+      real.viewport.call(gl, ...now.view || [0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight]);
+      real.useProgram.call(gl, now.program);
+    };
   };
 
   const open = HTMLCanvasElement.prototype.getContext;
@@ -319,29 +426,48 @@ window.turbo = { load(name, done) {
   // which graphics steps draw with it: 1 only Low, 2 only the others, 0 all. The game tells its step with
   // turbo.look(), and until then only those for all steps are built. A number after that marks those that
   // most maps need, and the higher it is, the earlier they come. The first match waits for
-  // those of nearly every map, and up to 12 s for the rest. Where the list knows which programs a map is drawn with, those
-  // come first once the game names it with turbo.coming(), and a match waits for them and no others.
+  // those of nearly every map, and up to 12 s for the rest, on a Mac 18 s and 30 s in all. Where the list knows which programs a map is drawn with, those
+  // come first once the game names it with turbo.coming(), and a match waits up to 12 s for them and no others, the first one on a Mac 22 s.
   const list = window.turboShaders().then((b) => b && new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()).catch(() => null);
-  function build(gl, { lines, shaders, programs, first, maps }) {
+  function build(gl, { lines, shaders, programs, first, maps, states }) {
+    // On a Mac fewer lamps fit into one block of numbers, and Godot writes that into its flat shaders (rasterizer_canvas_gles3.cpp).
+    if (gl.getParameter(gl.MAX_UNIFORM_BLOCK_SIZE) < 65536) lines = lines.map((l) => l === '#define MAX_LIGHTS 256' ? '#define MAX_LIGHTS 64' : l);
     const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => family(plain(n.map((i) => lines[i]).join('\n')))[0]);
-    const todo = programs.filter((p) => !p[3]), more = [0, 1, 2].map((n) => programs.filter((p) => n && p[3] === n)), doing = [], built = [];
+    const todo = programs.filter((p) => !p[3]), more = [0, 1, 2].map((n) => programs.filter((p) => n && p[3] === n)), doing = [], built = [], drawing = [], away = [], rest = [];
+    // Only a Mac finishes a program at its first draw and takes so long over it that a match should wait. Elsewhere all goes on as if there were no states.
+    const mac = /Mac/.test(navigator.platform), draw = mac && states && drawer(gl);
     empty ||= blank(gl);
     stat.total = todo.length; stat.first = first; stat.began = Math.round(performance.now());
     const nearly = .9 * Math.max(1, ...programs.map((p) => p[4] || 0));
     let need = new Set();  // what the coming map is drawn with
-    const rank = (p) => (p[4] >= nearly ? 1e6 : need.has(p) ? 1e5 : 0) + (p[4] || 0);
-    const sort = () => todo.splice(0, todo.length, ...todo.map((p) => [rank(p), p]).sort((x, y) => y[0] - x[0]).map(([, p]) => p));
+    let soon = new Set();  // and the maps after it
+    const rank = (p) => (p[4] >= nearly ? 1e6 : need.has(p) ? 1e5 : soon.has(p) ? 1e4 : 0) + (p[4] || 0);
+    const by = (l, of) => l.splice(0, l.length, ...l.map((p) => [rank(of(p)), p]).sort((x, y) => y[0] - x[0]).map(([, p]) => p));
+    const sort = () => { by(todo, (p) => p); by(built, (d) => d.it); by(drawing, (d) => d.it); by(away, (d) => d.it); };
+    const drawnWith = (map) => (maps?.[map]?.[stat.low ? 1 : 0] || []).map((i) => programs[i]);
     listed = new Set(programs.map(([v, f, x]) => key(src[v], src[f], x).join('')));
-    let asked = 0;  // when the first match began to wait
+    let begun = false, asked = 0, heard = 0;  // when the first match began to wait, and when it last asked
     stat.steady = () => {
-      const waited = performance.now() - (asked ||= performance.now()), left = Math.max(todo.length ? rank(todo[0]) : 0, ...doing.map((d) => rank(d.it)));
-      return !busy || left < 1e6 && (need.size && left < 1e5 || waited > 12000);
+      const waited = (heard = performance.now()) - (asked ||= performance.now()), left = Math.max(todo.length ? rank(todo[0]) : 0, ...[...doing, ...built, ...drawing, ...away].map((d) => rank(d.it)));
+      const over = begun || !mac ? 12000 : need.size ? 22000 : 18000;  // the first match waits longest, because it needs most
+      const done = !busy || mac && waited > (begun ? 12000 : 30000) || left === 0 && !todo.length || left < 1e6 && (need.size && left < 1e5 || waited > over);
+      begun ||= done;
+      return done;
+    };
+    // How much of what a match waits for is done, from 0 to 1, for the loading screen.
+    let most0 = 0, share = 0;
+    stat.share = () => {
+      const due = (d) => rank(d.it || d) >= 1e5, count = (l) => l.filter(due).length;
+      const now = 3 * (count(todo) + count(doing) + count(built)) + count(drawing) + count(away);  // a program is drawn about three times
+      most0 = Math.max(most0, now);
+      return share = Math.max(share, most0 ? 1 - now / most0 : 1);
     };
     stat.coming = (map) => {
-      need = new Set((maps?.[map]?.[stat.low ? 1 : 0] || []).map((i) => programs[i]));
-      asked = 0;
+      need = new Set(drawnWith(map)); stat.map = map; stat.need = need.size;
+      asked = 0; most0 = share = 0;
       sort();
     };
+    stat.ahead = (names) => { soon = new Set(names.flatMap(drawnWith)); sort(); };
     sort();
     const make = (type, t) => { const s = gl.createShader(type); real.shaderSource.call(gl, s, t); real.compileShader.call(gl, s); return s; };
     const start = ([v, f, x]) => {
@@ -355,7 +481,11 @@ window.turbo = { load(name, done) {
       put(k, d);
       return d;
     };
-    let busy = true;
+    // The recording saw some things drawn with smoothed edges and without. What this computer's step has comes first.
+    const alike = states?.map((s) => JSON.stringify({ ...s, s: 0 })), smooth = (s) => states[s].s > 1;
+    const fits = (s, its) => smooth(s) === now.smooth.size > 0 || !its.some((o) => smooth(o) !== smooth(s) && alike[o] === alike[s]);
+    let busy = true, sent = null, many = 1;
+    const waits = () => asked && performance.now() - heard < 300;  // a match waits for steady()
     stat.look = (low) => {
       stat.low = low;
       const part = more[low ? 1 : 2].splice(0);
@@ -371,21 +501,43 @@ window.turbo = { load(name, done) {
         if (ext && !ask.call(gl, d.p, ext.COMPLETION_STATUS_KHR)) continue;
         doing.splice(i, 1);
         if (!ext) ask.call(gl, d.p, gl.LINK_STATUS);  // waits for it
-        stat.ready++;
-        built.push(d.p);
+        built.push(d);
       }
-      if (!window.turbo.playing) for (const p of built.splice(0, 4)) learn(gl, p);
-      // None during a match, because the game often waits for the same part of the computer.
-      const most = window.turbo.playing ? 0 : ext ? Math.max(4, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
-      while (todo.length && doing.length < most) {
+      if (!window.turbo.playing) for (const d of built.splice(0, 4)) {
+        learn(gl, d.p);
+        const seen = draw && d.it[5]?.[stat.low ? 1 : 0] || [], its = seen.flat(), job = (s) => ({ p: d.p, it: d.it, s: states[s] });
+        const main = its.filter((s) => fits(s, its)), here = main.filter((s) => seen[0].includes(s));
+        if (here.length) { drawing.push(...here.map(job)); drawing.at(-1).last = true; } else stat.ready++;
+        away.push(...main.filter((s) => !here.includes(s)).map(job));  // seen while a map comes in, such as its reflections: after those seen in play
+        rest.push(...its.filter((s) => !main.includes(s)).map(job));  // these can wait until all else is done
+      }
+      // As many at a time as the graphics card's side gets done in about a picture's time, so that the menu keeps moving.
+      if (sent && gl.getSyncParameter(sent.sync, gl.SYNC_STATUS) === gl.SIGNALED) {
+        const took = performance.now() - sent.at;
+        stat.drawing += took; gl.deleteSync(sent.sync); sent = null;
+        many = took < 25 ? Math.min(16, many * 2) : took > 50 ? Math.max(1, many >> 1) : many;
+      }
+      const next = drawing.length ? drawing : away.length ? away : todo.length || doing.length || built.length ? [] : rest;
+      if (next.length && !sent && !window.turbo.playing) {
+        const part = next.splice(0, waits() ? Math.max(8, many) : many);  // the menu has to keep moving, a loading screen hardly does
+        draw(part.map((d) => [d.p, d.s, d.it[2]]));
+        for (const d of part) if (d.last) stat.ready++;
+        sent = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: performance.now() }; gl.flush();
+      }
+      // During a match only the next maps' programs are made, one at a time and only on a Mac that can do it beside the game,
+      // because the game often waits for the same part of the computer.
+      const live = window.turbo.playing, most = live ? ext && mac ? 1 : 0 : ext ? Math.max(mac ? 8 : 4, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
+      // While a match waits, only what it waits for is begun, or the first round has to wait for the others too.
+      while (todo.length && doing.length < most && !(waits() && rank(todo[0]) < 1e5) && !(live && rank(todo[0]) < 1e4)) {
         const p = todo.shift();
         if (find(key(src[p[0]], src[p[1]], p[2]))) stat.ready++;
         else doing.push(Object.assign(start(p), { it: p }));
       }
-      if (todo.length || doing.length || built.length) setTimeout(step, window.turbo.playing ? 500 : 16); else { busy = false; stat.done = Math.round(performance.now()); }
+      if (todo.length || doing.length || built.length || drawing.length || away.length || rest.length) setTimeout(step, window.turbo.playing ? 500 : 16); else { busy = false; stat.done = Math.round(performance.now()); }
     };
     step();
     if (stat.low !== undefined) stat.look(stat.low);
+    if (stat.maps) stat.ahead(stat.maps);
     if (stat.map) stat.coming(stat.map);
   }
 })();
