@@ -27,7 +27,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 
-<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 33672032};TC_BUILD='afee1f91';TC_ARTIFACT=false;TC_KIT=["city-2f64f836", "fine_blued_c-81eab61c", "optic_dot-1a111c7e", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89", "lobby-332cc107"];TC_PACKS="https://jpnelson.github.io/chadtat-maps-1/ https://jpnelson.github.io/chadtat-maps-2/"</script>
+<script>TC_SIZES={"engine.bin": 9519862, "game.bin": 36384468};TC_BUILD='a501561c';TC_ARTIFACT=false;TC_KIT=["city-2f64f836", "fine_birch_c-b0ae98a7", "optic_dot-269eaf22", "bare-b0ac0f19", "bare_c-19a5b4d3", "bare_m-c50baf0e", "bare_n-9aa44627", "sleeve_long-c58d7a89", "lobby-332cc107"];TC_PACKS="https://jpnelson.github.io/chadtat-maps-1/ https://jpnelson.github.io/chadtat-maps-2/ https://jpnelson.github.io/chadtat-maps-3/ https://jpnelson.github.io/chadtat-maps-4/ https://jpnelson.github.io/chadtat-maps-3/ https://jpnelson.github.io/chadtat-maps-4/"</script>
 </head>
 <body>
 <canvas id="canvas" tabindex="0">This browser can't show the game.</canvas>
@@ -38,7 +38,7 @@ html,body{margin:0;height:100%;background:#171614;color:#e4dfd2;overflow:hidden;
 <script src="index.js"></script>
 <script>
 {
-const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":1350753916,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
+const cfg = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":2105147440,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4}, sizes = window.TC_SIZES || {};
 const load = document.getElementById('load'), bar = document.querySelector('#bar i'), say = document.getElementById('say');
 const fail = (m) => { say.textContent = m; bar.parentNode.hidden = true; };
 
@@ -160,6 +160,8 @@ window.turbo = { load(name, done) {
   const s = window.shaders; return !s?.steady || s.steady();
 }, look(low) {  // the graphics step in use, because Low draws with programs of its own
   const s = window.shaders; if (s.look) s.look(low); else s.low = low;
+}, coming(map) {  // the map that is played next, whose programs come first
+  const s = window.shaders; if (s?.coming) s.coming(map); else if (s) s.map = map;
 }, warm() { // A browser builds each drawing program when something is first drawn with it, and the picture stands still
 // meanwhile: up to a second for each on some computers, about 200 times. This builds them all in the background while the
 // menu is up, from shaders.bin, the list that tools/web_shaders.mjs records. When the game asks for one, the
@@ -216,9 +218,11 @@ window.turbo = { load(name, done) {
   // </family>
   const HEADSET = /#ifdef USE_MULTIVIEW\n[^]*?#else\n(#define ViewIndex uint\(0\)\n#define MAX_VIEWS 1\n)#endif\n/;
   const plain = (t) => t.replace(HEADSET, '$1');
-  swap('shaderSource', function (s, t) { let without = 0; if (!unused(t)) [t, without] = family(plain(t)); text.set(s, { t, without }); return real.shaderSource.call(this, s, t); });
-  // Both halves are needed to know the program, so building waits for linkProgram.
-  swap('compileShader', function (s) { const t = text.get(s)?.t; if (!known.has(t) && !unused(t)) real.compileShader.call(this, s); else text.get(s).later = true; });
+  swap('shaderSource', function (s, t) { let without = 0; if (!unused(t)) [t, without] = family(plain(t)); text.set(s, { t, without }); });
+  // Both halves are needed to know the program, so building waits for linkProgram. Until then the browser doesn't get the text either:
+  // handing over some 200 that are never built took 70 ms at a round's start.
+  const compile = (gl, s) => { real.shaderSource.call(gl, s, text.get(s).t); real.compileShader.call(gl, s); };
+  swap('compileShader', function (s) { const o = text.get(s); if (!o) return real.compileShader.call(this, s); if (!known.has(o.t) && !unused(o.t)) compile(this, s); else o.later = true; });
   swap('getShaderParameter', function (s, what) {
     return text.get(s)?.later && what === this.COMPILE_STATUS ? true : real.getShaderParameter.call(this, s, what);
   });
@@ -237,7 +241,7 @@ window.turbo = { load(name, done) {
     if (listed && k && !listed.has(k.join(''))) stat.strange++;
     if (window.turbo.playing) stat.late.push([Math.round(performance.now()), got ? 'again' : 'new', v?.t.split('\n\n')[0].replace(/#define |#version 300 es/g, '').trim().replace(/\n/g, ' ')]);
     if (k && !got) { const d = { p, used: true }; put(k, d); kept.set(p, d); }
-    for (const [s, o] of [[m?.v, v], [m?.f, f]]) if (o?.later) { real.compileShader.call(this, s); o.later = false; }
+    for (const [s, o] of [[m?.v, v], [m?.f, f]]) if (o?.later) { compile(this, s); o.later = false; }
     return real.linkProgram.call(this, p);
   });
   // Tells a stand-in what to leave out this time.
@@ -256,15 +260,44 @@ window.turbo = { load(name, done) {
     const f = P[n];
     P[n] = function (p, ...a) { return f.call(this, alias.get(p) || p, ...a); };
   }
+  // When a program is first used, the engine asks for the name of every number it can be given, one at a time: some 200, of
+  // which all but about 20 lie in blocks that it never asks for by name. 250 programs at a round's start made that a second. So
+  // it only hears of those 20, and for programs from the list everything it will ask is looked up behind the menu.
+  const facts = new Map(), ask1 = P.getProgramParameter, name1 = P.getActiveUniform, at1 = P.getUniformLocation;
+  const learn = (gl, p) => {
+    let d = facts.get(p);
+    if (d) return d;
+    d = { names: [], at: new Map(), blocks: new Map() };
+    const n = ask1.call(gl, p, gl.ACTIVE_UNIFORMS) || 0, block = n ? gl.getActiveUniforms(p, [...Array(n).keys()], gl.UNIFORM_BLOCK_INDEX) || [] : [];
+    for (let i = 0; i < n; i++) if (!(block[i] >= 0)) d.names.push(name1.call(gl, p, i));
+    for (const u of d.names) d.at.set(u.name, at1.call(gl, p, u.name));
+    for (let i = ask1.call(gl, p, gl.ACTIVE_UNIFORM_BLOCKS) || 0; i--;) d.blocks.set(gl.getActiveUniformBlockName(p, i), i);
+    facts.set(p, d);
+    return d;
+  };
+  P.getProgramParameter = function (p, what) { return what === this.ACTIVE_UNIFORMS ? learn(this, alias.get(p) || p).names.length : ask1.call(this, p, what); };
+  P.getActiveUniform = function (p, i) { return learn(this, alias.get(p) || p).names[i] || null; };
+  P.getUniformLocation = function (p, name) {
+    const { at } = learn(this, alias.get(p) || p);
+    if (!at.has(name)) at.set(name, at1.call(this, p, name));
+    return at.get(name);
+  };
+  P.getUniformBlockIndex = function (p, name) { return learn(this, alias.get(p) || p).blocks.get(name) ?? this.INVALID_INDEX; };
   const drop = P.deleteProgram;
   // Godot throws a program away with the last material that uses it, and may want it again a round later, so it is kept.
   P.deleteProgram = function (p) {
     const a = alias.get(p), d = kept.get(a || p);
     alias.delete(p); lacks.delete(p);
     if (d) d.used = false;
-    if (!d) where.delete(p);
+    if (!d) { where.delete(p); facts.delete(p); }
     if (a || !d) drop.call(this, p);
   };
+  // At the end of each frame the engine asks whether a part of the picture is cut off. The answer only comes once the graphics card's
+  // side has caught up with everything asked of it, so the game stood still for that long, every frame. It is known here.
+  const on = P.enable, off = P.disable, value = P.getParameter, CUT = 3089;  // SCISSOR_TEST
+  P.enable = function (what) { if (what === CUT) this.cut = true; return on.call(this, what); };
+  P.disable = function (what) { if (what === CUT) this.cut = false; return off.call(this, what); };
+  P.getParameter = function (what) { return what === CUT ? !!this.cut : value.call(this, what); };
   const blank = (gl) => {
     const p = gl.createProgram();
     for (const [t, c] of [[gl.VERTEX_SHADER, 'void main() { gl_Position = vec4(0.0); }'], [gl.FRAGMENT_SHADER, 'precision mediump float; out vec4 c; void main() { c = vec4(0.0); }']]) {
@@ -286,18 +319,29 @@ window.turbo = { load(name, done) {
   // which graphics steps draw with it: 1 only Low, 2 only the others, 0 all. The game tells its step with
   // turbo.look(), and until then only those for all steps are built. A number after that marks those that
   // most maps need, and the higher it is, the earlier they come. The first match waits for
-  // those of nearly every map, and up to 12 s for the rest.
+  // those of nearly every map, and up to 12 s for the rest. Where the list knows which programs a map is drawn with, those
+  // come first once the game names it with turbo.coming(), and a match waits for them and no others.
   const list = window.turboShaders().then((b) => b && new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()).catch(() => null);
-  function build(gl, { lines, shaders, programs, first }) {
+  function build(gl, { lines, shaders, programs, first, maps }) {
     const ext = gl.getExtension('KHR_parallel_shader_compile'), src = shaders.map((n) => family(plain(n.map((i) => lines[i]).join('\n')))[0]);
-    const todo = programs.filter((p) => !p[3]), more = [0, 1, 2].map((n) => programs.filter((p) => n && p[3] === n)), doing = [];
+    const todo = programs.filter((p) => !p[3]), more = [0, 1, 2].map((n) => programs.filter((p) => n && p[3] === n)), doing = [], built = [];
     empty ||= blank(gl);
     stat.total = todo.length; stat.first = first; stat.began = Math.round(performance.now());
-    const sort = () => { const a = todo.filter((p) => p[4]).sort((x, y) => y[4] - x[4]), b = todo.filter((p) => !p[4]); todo.splice(0, todo.length, ...a, ...b); };
+    const nearly = .9 * Math.max(1, ...programs.map((p) => p[4] || 0));
+    let need = new Set();  // what the coming map is drawn with
+    const rank = (p) => (p[4] >= nearly ? 1e6 : need.has(p) ? 1e5 : 0) + (p[4] || 0);
+    const sort = () => todo.splice(0, todo.length, ...todo.map((p) => [rank(p), p]).sort((x, y) => y[0] - x[0]).map(([, p]) => p));
     listed = new Set(programs.map(([v, f, x]) => key(src[v], src[f], x).join('')));
     let asked = 0;  // when the first match began to wait
-    const nearly = .9 * Math.max(1, ...programs.map((p) => p[4] || 0));
-    stat.steady = () => !busy || performance.now() - (asked ||= performance.now()) > 12000 && !(todo[0]?.[4] >= nearly) && !doing.some((d) => d.first);
+    stat.steady = () => {
+      const waited = performance.now() - (asked ||= performance.now()), left = Math.max(todo.length ? rank(todo[0]) : 0, ...doing.map((d) => rank(d.it)));
+      return !busy || left < 1e6 && (need.size && left < 1e5 || waited > 12000);
+    };
+    stat.coming = (map) => {
+      need = new Set((maps?.[map]?.[stat.low ? 1 : 0] || []).map((i) => programs[i]));
+      asked = 0;
+      sort();
+    };
     sort();
     const make = (type, t) => { const s = gl.createShader(type); real.shaderSource.call(gl, s, t); real.compileShader.call(gl, s); return s; };
     const start = ([v, f, x]) => {
@@ -313,6 +357,7 @@ window.turbo = { load(name, done) {
     };
     let busy = true;
     stat.look = (low) => {
+      stat.low = low;
       const part = more[low ? 1 : 2].splice(0);
       todo.push(...part); stat.total += part.length; sort();
       if (!busy) { busy = true; step(); }
@@ -327,18 +372,21 @@ window.turbo = { load(name, done) {
         doing.splice(i, 1);
         if (!ext) ask.call(gl, d.p, gl.LINK_STATUS);  // waits for it
         stat.ready++;
+        built.push(d.p);
       }
+      if (!window.turbo.playing) for (const p of built.splice(0, 4)) learn(gl, p);
       // None during a match, because the game often waits for the same part of the computer.
       const most = window.turbo.playing ? 0 : ext ? Math.max(4, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
       while (todo.length && doing.length < most) {
         const p = todo.shift();
         if (find(key(src[p[0]], src[p[1]], p[2]))) stat.ready++;
-        else doing.push(Object.assign(start(p), { first: p[4] >= nearly }));
+        else doing.push(Object.assign(start(p), { it: p }));
       }
-      if (todo.length || doing.length) setTimeout(step, window.turbo.playing ? 500 : 16); else { busy = false; stat.done = Math.round(performance.now()); }
+      if (todo.length || doing.length || built.length) setTimeout(step, window.turbo.playing ? 500 : 16); else { busy = false; stat.done = Math.round(performance.now()); }
     };
     step();
     if (stat.low !== undefined) stat.look(stat.low);
+    if (stat.map) stat.coming(stat.map);
   }
 })();
  }, playing: false, alone: !!window.TC_ARTIFACT, invite: (location.hash.match(/^#([A-Za-z]{8})$/)?.[1] || '').toUpperCase() };
